@@ -1,0 +1,153 @@
+{
+  "brand": {
+    "name": "OkClient"
+  },
+  "status": {
+    "pending": "Pending",
+    "approved": "Approved",
+    "changes_requested": "Changes requested"
+  },
+  "channels": {
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "tiktok": "TikTok",
+    "linkedin": "LinkedIn",
+    "x": "X",
+    "other": "Other"
+  },
+  "review": {
+    "invalidTitle": "Invalid or expired link",
+    "invalidSubtitle": "Please check that you opened the full link sent by your Social Media Manager.",
+    "pendingCount": "{count, plural, =1 {1 post awaiting approval} other {# posts awaiting approval}}",
+    "allReviewed": "All posts have been reviewed!",
+    "tabs": {
+      "all": "All",
+      "pending": "Pending",
+      "approved": "Approved",
+      "changes_requested": "Changes requested"
+    },
+    "scheduledFor": "Scheduled for",
+    "noDate": "Date TBD",
+    "emptyTitle": "No posts in this view",
+    "emptySubtitle": "Try selecting another filter above.",
+    "feedbackSentTitle": "Change request sent",
+    "editFeedback": "Edit request",
+    "approveButton": "Approve",
+    "requestChangesButton": "Request changes",
+    "feedbackPlaceholder": "Write what you would like to change (caption, image, date...)",
+    "sendRequestButton": "Send request",
+    "cancelButton": "Cancel",
+    "approvedToast": "Post approved!",
+    "changesToast": "Change request sent!",
+    "errorToast": "Unable to save your response. Please try again.",
+    "feedbackRequired": "Please enter a short note explaining the requested changes.",
+    "closeImage": "Close preview"
+  },
+  "clientBoard": {
+    "exportCsvButton": "Export Approved (CSV)",
+    "exportCsvEmpty": "No approved posts to export",
+    "exportCsvColumns": {
+      "scheduledDate": "Scheduled date",
+      "channel": "Channel",
+      "caption": "Caption",
+      "imageUrl": "Image URL",
+      "status": "Status"
+    },
+    "remindNowButton": "Send reminder now",
+    "remindNowSending": "Sending...",
+    "remindNowSuccess": "Reminder sent!",
+    "remindNowNoPending": "No pending posts for this client.",
+    "remindNowError": "Unable to send reminder."
+  },
+  "landing": {
+    "nav": {
+      "login": "Sign in",
+      "trial": "14-day free trial"
+    },
+    "hero": {
+      "badge": "Frictionless post approvals",
+      "title": "Stop chasing clients on WhatsApp and Drive to get posts approved",
+      "subtitle": "Upload your content, share a single secure link with no login required, and get approvals or change requests in one click.",
+      "ctaPrimary": "Start your 14-day free trial",
+      "ctaSecondary": "See how it works",
+      "mockupClient": "Pizzeria Da Marco • Instagram",
+      "mockupCaption": "New autumn menu available from Friday! Book your table via the link in bio.",
+      "mockupDate": "Dec 20, 2026, 12:00 PM",
+      "mockupApprove": "Approve",
+      "mockupChanges": "Request changes",
+      "mockupApprovedNote": "Post approved! Ready for scheduling."
+    },
+    "how": {
+      "title": "How it works in 3 steps",
+      "subtitle": "Built to complement your existing scheduler without replacing it: OkClient does not publish to social networks.",
+      "step1Title": "1. Upload posts for each client",
+      "step1Desc": "Organize images, social channels, scheduled dates, and captions in clean client boards.",
+      "step2Title": "2. Send a single link with no signup",
+      "step2Desc": "Your client opens the public link on mobile or desktop without creating an account or remembering passwords.",
+      "step3Title": "3. Get approvals and automatic reminders",
+      "step3Desc": "One-click approvals or clear feedback. If a client forgets, OkClient sends polite reminders for you."
+    },
+    "pricing": {
+      "title": "One flat plan, unlimited clients",
+      "subtitle": "No per-client or per-workspace fees like other tools.",
+      "planName": "OkClient Pro",
+      "price": "$29",
+      "period": "/month",
+      "trialBadge": "14 days free • No credit card required now",
+      "features": [
+        "Unlimited clients",
+        "Unlimited posts",
+        "No-login public review link for clients",
+        "Automatic email reminders (IT / EN)",
+        "Approved calendar CSV export"
+      ],
+      "cta": "Start your 14-day free trial",
+      "competitorNote": "Other tools charge $15–$30 per client. With OkClient, everything is included at one flat price."
+    },
+    "faq": {
+      "title": "Frequently asked questions",
+      "items": [
+        {
+          "q": "Does my client need to create an account?",
+          "a": "No. They receive a dedicated private link (/review/...) and can approve or request changes right away on mobile or desktop."
+        },
+        {
+          "q": "Can I add unlimited clients?",
+          "a": "Yes. OkClient Pro includes unlimited clients and posts for one flat monthly price."
+        },
+        {
+          "q": "Does it publish automatically to social media?",
+          "a": "No. OkClient is 100% focused on fast client approvals and CSV export, so you can keep using your favorite scheduler."
+        },
+        {
+          "q": "Can I cancel anytime during the 14-day trial?",
+          "a": "Of course. You can manage or cancel your subscription anytime directly from Settings."
+        }
+      ]
+    },
+    "footer": {
+      "tagline": "Simple, transparent social content approvals.",
+      "login": "Sign in",
+      "signup": "14-day free trial"
+    }
+  },
+  "billing": {
+    "sectionTitle": "Subscription & Billing",
+    "sectionSubtitle": "Manage your OkClient Pro plan and free trial.",
+    "status": {
+      "trialing": "Free trial active",
+      "active": "Active subscription",
+      "expired": "Trial expired",
+      "canceled": "Subscription canceled"
+    },
+    "trialEndsOn": "Ends on {date}",
+    "renewsOn": "Renews on {date}",
+    "activateButton": "Activate subscription",
+    "manageButton": "Manage subscription",
+    "loading": "Redirecting...",
+    "stripeNotConfigured": "Stripe is not configured locally yet (set STRIPE_SECRET_KEY in .env.local).",
+    "dashboardBannerExpiring": "Your free trial ends in less than 3 days. Activate OkClient Pro to continue without interruption.",
+    "dashboardBannerExpired": "Your free trial has expired. Activate OkClient Pro to keep your clients and approvals active.",
+    "dashboardBannerCta": "Activate now"
+  }
+}

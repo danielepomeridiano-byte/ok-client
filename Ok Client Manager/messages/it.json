@@ -1,0 +1,308 @@
+{
+  "brand": {
+    "name": "OkClient",
+    "tagline": "Approvazione contenuti social semplice, veloce e trasparente",
+    "badge": "Anteprima Fase 1 • Liquid Glass"
+  },
+  "nav": {
+    "home": "Panoramica",
+    "dashboard": "Dashboard",
+    "clients": "Clienti",
+    "calendar": "Calendario",
+    "settings": "Impostazioni",
+    "login": "Accedi",
+    "logout": "Esci"
+  },
+  "status": {
+    "pending": "In attesa",
+    "approved": "Approvato",
+    "changes_requested": "Modifiche richieste"
+  },
+  "channels": {
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "tiktok": "TikTok",
+    "linkedin": "LinkedIn",
+    "x": "X",
+    "other": "Altro"
+  },
+  "languages": {
+    "it": "Italiano",
+    "en": "Inglese"
+  },
+  "auth": {
+    "loginTitle": "Accedi a OkClient",
+    "loginSubtitle": "Gestisci i tuoi clienti e le approvazioni dei contenuti.",
+    "signupTitle": "Crea il tuo account",
+    "signupSubtitle": "Inizia a organizzare i post dei tuoi clienti in pochi secondi.",
+    "fullNameLabel": "Nome completo",
+    "fullNamePlaceholder": "Mario Rossi",
+    "emailLabel": "Email",
+    "emailPlaceholder": "nome@agenzia.it",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "Almeno 6 caratteri",
+    "loginButton": "Accedi",
+    "signupButton": "Crea account",
+    "loading": "Attendere...",
+    "noAccount": "Non hai ancora un account?",
+    "goToSignup": "Registrati",
+    "hasAccount": "Hai già un account?",
+    "goToLogin": "Accedi",
+    "errors": {
+      "invalidCredentials": "Email o password non validi.",
+      "generic": "Si è verificato un errore. Riprova.",
+      "passwordTooShort": "La password deve contenere almeno 6 caratteri.",
+      "missingFields": "Compila tutti i campi obbligatori."
+    }
+  },
+  "dashboard": {
+    "title": "I tuoi clienti",
+    "subtitle": "Monitora lo stato delle approvazioni e accedi alle bacheche.",
+    "addClientButton": "+ Aggiungi Cliente",
+    "emptyTitle": "Nessun cliente ancora presente",
+    "emptySubtitle": "Aggiungi il tuo primo cliente per iniziare a caricare i post da approvare.",
+    "copyLink": "Copia link cliente",
+    "linkCopied": "Link copiato!",
+    "counts": {
+      "pending": "In attesa",
+      "approved": "Approvati",
+      "changes_requested": "Modifiche richieste"
+    },
+    "modal": {
+      "title": "Nuovo cliente",
+      "subtitle": "Inserisci i dati del cliente per generare il suo spazio dedicato.",
+      "nameLabel": "Nome cliente",
+      "namePlaceholder": "Es. Studio Verde Milano",
+      "emailLabel": "Email di contatto",
+      "emailPlaceholder": "cliente@azienda.it",
+      "languageLabel": "Lingua preferita del cliente",
+      "reminderLabel": "Giorni per promemoria automatico",
+      "cancel": "Annulla",
+      "submit": "Crea cliente",
+      "creating": "Creazione...",
+      "success": "Cliente creato con successo!",
+      "errorRequired": "Inserisci nome ed email di contatto."
+    }
+  },
+  "clientBoard": {
+    "backToDashboard": "Torna alla dashboard",
+    "copyPublicLink": "Copia link pubblico",
+    "linkCopied": "Link copiato!",
+    "reminderLabel": "Promemoria automatico (giorni)",
+    "saveReminder": "Salva",
+    "reminderSaved": "Promemoria aggiornato!",
+    "newPostButton": "+ Nuovo Post",
+    "exportCsvButton": "Esporta Approvati (CSV)",
+    "exportCsvEmpty": "Nessun post approvato da esportare",
+    "exportCsvColumns": {
+      "scheduledDate": "Data prevista",
+      "channel": "Canale",
+      "caption": "Caption",
+      "imageUrl": "URL Immagine",
+      "status": "Stato"
+    },
+    "remindNowButton": "Invia promemoria ora",
+    "remindNowSending": "Invio...",
+    "remindNowSuccess": "Promemoria inviato!",
+    "remindNowNoPending": "Nessun post in attesa per questo cliente.",
+    "remindNowError": "Impossibile inviare il promemoria.",
+    "tabs": {
+      "all": "Tutti",
+      "pending": "In attesa",
+      "approved": "Approvati",
+      "changes_requested": "Modifiche richieste"
+    },
+    "emptyTitle": "Nessun post in questa vista",
+    "emptySubtitle": "Crea un nuovo post per iniziare a raccogliere l'approvazione del cliente.",
+    "scheduledFor": "Previsto per",
+    "noDate": "Data non impostata",
+    "feedbackTitle": "Feedback del cliente",
+    "actions": {
+      "edit": "Modifica",
+      "delete": "Elimina"
+    },
+    "deleteConfirm": {
+      "title": "Elimina post",
+      "message": "Sei sicuro di voler eliminare questo post? L'azione non può essere annullata.",
+      "cancel": "Annulla",
+      "confirm": "Elimina",
+      "deleting": "Eliminazione...",
+      "success": "Post eliminato."
+    },
+    "postModal": {
+      "createTitle": "Nuovo Post",
+      "editTitle": "Modifica Post",
+      "imageLabel": "Immagine del post",
+      "imageDrop": "Trascina qui un'immagine oppure clicca per selezionarla",
+      "imageHint": "PNG, JPG o WEBP",
+      "channelLabel": "Canale social",
+      "scheduledLabel": "Data prevista",
+      "captionLabel": "Testo / Caption",
+      "captionPlaceholder": "Scrivi la caption del post...",
+      "cancel": "Annulla",
+      "save": "Salva post",
+      "saving": "Salvataggio...",
+      "uploadError": "Errore durante il caricamento dell'immagine.",
+      "saveError": "Errore durante il salvataggio del post.",
+      "createdSuccess": "Post creato con successo!",
+      "updatedSuccess": "Post aggiornato con successo!"
+    }
+  },
+  "settings": {
+    "title": "Impostazioni",
+    "subtitle": "Gestisci il tuo profilo da Social Media Manager.",
+    "emailLabel": "Email account",
+    "fullNameLabel": "Nome completo",
+    "fullNamePlaceholder": "Il tuo nome e cognome",
+    "languageLabel": "Lingua predefinita",
+    "saveButton": "Salva impostazioni",
+    "saving": "Salvataggio...",
+    "savedSuccess": "Impostazioni salvate!",
+    "saveError": "Impossibile salvare le impostazioni."
+  },
+  "preview": {
+    "heroTitle": "Gestisci le approvazioni dei tuoi clienti senza email infinite",
+    "heroSubtitle": "Prepara i post, condividi un link sicuro con il cliente e ricevi approvazioni o richieste di modifica in un clic.",
+    "ctaPrimary": "Inizia ora",
+    "ctaSecondary": "Scopri i componenti",
+    "componentsTitle": "Sistema di Design Liquid Glass",
+    "componentsSubtitle": "Componenti riutilizzabili in italiano pronti per la dashboard e il portale cliente.",
+    "sampleCardTitle": "Post di esempio • Instagram",
+    "sampleCardCaption": "Lancio nuova collezione primavera/estate: scopri tutti i dettagli nel link in bio.",
+    "sampleScheduledLabel": "Programmato per",
+    "sampleScheduledDate": "18 Dicembre 2026, 10:30",
+    "inputLabel": "Email del cliente",
+    "inputPlaceholder": "nome@azienda.it",
+    "inputHelper": "Riceverà il link pubblico per approvare i contenuti.",
+    "feedbackLabel": "Note per il cliente",
+    "feedbackPlaceholder": "Scrivi eventuali indicazioni o richieste di modifica...",
+    "actions": {
+      "approve": "Approva post",
+      "requestChanges": "Richiedi modifiche",
+      "saveDraft": "Salva bozza"
+    }
+  },
+  "footer": {
+    "copyright": "© {year} OkClient. Tutti i diritti riservati.",
+    "language": "Lingua: Italiano (IT)"
+  },
+  "review": {
+    "invalidTitle": "Link non valido o scaduto",
+    "invalidSubtitle": "Controlla di aver aperto l'indirizzo completo ricevuto dal tuo Social Media Manager.",
+    "pendingCount": "{count, plural, =1 {1 post in attesa di approvazione} other {# post in attesa di approvazione}}",
+    "allReviewed": "Tutti i post sono stati revisionati!",
+    "tabs": {
+      "all": "Tutti",
+      "pending": "In attesa",
+      "approved": "Approvati",
+      "changes_requested": "Modifiche richieste"
+    },
+    "scheduledFor": "Previsto per",
+    "noDate": "Data da definire",
+    "emptyTitle": "Nessun post in questa sezione",
+    "emptySubtitle": "Prova a selezionare un altro filtro qui sopra.",
+    "feedbackSentTitle": "Richiesta di modifica inviata",
+    "editFeedback": "Modifica richiesta",
+    "approveButton": "Approva",
+    "requestChangesButton": "Chiedi modifiche",
+    "feedbackPlaceholder": "Scrivi cosa vorresti modificare (testo, immagine, data...)",
+    "sendRequestButton": "Invia richiesta",
+    "cancelButton": "Annulla",
+    "approvedToast": "Post approvato!",
+    "changesToast": "Richiesta di modifica inviata!",
+    "errorToast": "Impossibile salvare la risposta. Riprova.",
+    "feedbackRequired": "Inserisci una breve nota per spiegare le modifiche.",
+    "closeImage": "Chiudi anteprima"
+  },
+  "landing": {
+    "nav": {
+      "login": "Accedi",
+      "trial": "Prova gratis 14 giorni"
+    },
+    "hero": {
+      "badge": "Approvazione post senza attrito",
+      "title": "Smetti di rincorrere i clienti su WhatsApp e Drive per far approvare i post",
+      "subtitle": "Carica i contenuti, condividi un unico link sicuro senza login e ricevi approvazioni o richieste di modifica in un clic.",
+      "ctaPrimary": "Inizia la prova gratuita di 14 giorni",
+      "ctaSecondary": "Scopri come funziona",
+      "mockupClient": "Pizzeria Da Marco • Instagram",
+      "mockupCaption": "Nuovo menu autunnale disponibile da venerdì! Prenota il tuo tavolo dal link in bio.",
+      "mockupDate": "20 Dicembre 2026, 12:00",
+      "mockupApprove": "Approva",
+      "mockupChanges": "Chiedi modifiche",
+      "mockupApprovedNote": "Post approvato! Pronto per la pubblicazione."
+    },
+    "how": {
+      "title": "Come funziona in 3 passaggi",
+      "subtitle": "Progettato per affiancare il tuo scheduler attuale, senza sostituirlo né complicarlo: OkClient non pubblica sui social.",
+      "step1Title": "1. Carica i post per ogni cliente",
+      "step1Desc": "Organizza immagini, canali social, date previste e caption in bacheche ordinate per singolo cliente.",
+      "step2Title": "2. Invia un unico link senza registrazione",
+      "step2Desc": "Il tuo cliente apre il link pubblico da smartphone o desktop, senza dover creare account o ricordare password.",
+      "step3Title": "3. Ricevi approvazioni e promemoria automatici",
+      "step3Desc": "Approva in un clic o invia feedback precisi. Se il cliente dimentica, OkClient invia i promemoria per te."
+    },
+    "pricing": {
+      "title": "Un solo piano, clienti illimitati",
+      "subtitle": "Niente costi extra per ogni cliente o workspace come sugli altri tool.",
+      "planName": "OkClient Pro",
+      "price": "16,99 €",
+      "period": "/mese",
+      "trialBadge": "14 giorni gratis • Nessuna carta richiesta ora",
+      "features": [
+        "Clienti illimitati",
+        "Post illimitati",
+        "Link pubblico senza login per i clienti",
+        "Promemoria automatici via email (IT / EN)",
+        "Esportazione calendario approvato in CSV"
+      ],
+      "cta": "Inizia la prova gratuita di 14 giorni",
+      "competitorNote": "Altri strumenti fanno pagare 15–30 € per singolo cliente. Con OkClient hai tutto incluso a prezzo fisso."
+    },
+    "faq": {
+      "title": "Domande frequenti",
+      "items": [
+        {
+          "q": "Il mio cliente deve creare un account?",
+          "a": "No. Riceve un link privato dedicato (/review/...) e può approvare o chiedere modifiche subito, anche da smartphone."
+        },
+        {
+          "q": "Posso aggiungere clienti illimitati?",
+          "a": "Sì. Il piano OkClient Pro include clienti e post illimitati a un prezzo fisso mensile."
+        },
+        {
+          "q": "Pubblica automaticamente sui social?",
+          "a": "No. OkClient è focalizzato al 100% sull'approvazione rapida e sull'export CSV, così continui a usare il tuo scheduler preferito."
+        },
+        {
+          "q": "Posso disdire quando voglio durante i 14 giorni di prova?",
+          "a": "Certo. Puoi gestire o annullare l'abbonamento in qualsiasi momento direttamente dalle Impostazioni."
+        }
+      ]
+    },
+    "footer": {
+      "tagline": "Approvazione contenuti social semplice e trasparente.",
+      "login": "Accedi",
+      "signup": "Prova gratis 14 giorni"
+    }
+  },
+  "billing": {
+    "sectionTitle": "Abbonamento e Fatturazione",
+    "sectionSubtitle": "Gestisci il tuo piano OkClient Pro e la prova gratuita.",
+    "status": {
+      "trialing": "Prova gratuita attiva",
+      "active": "Abbonamento attivo",
+      "expired": "Prova scaduta",
+      "canceled": "Abbonamento annullato"
+    },
+    "trialEndsOn": "Scade il {date}",
+    "renewsOn": "Rinnovo previsto il {date}",
+    "activateButton": "Attiva abbonamento",
+    "manageButton": "Gestisci abbonamento",
+    "loading": "Reindirizzamento...",
+    "stripeNotConfigured": "Stripe non è ancora configurato in locale (imposta STRIPE_SECRET_KEY in .env.local).",
+    "dashboardBannerExpiring": "La tua prova gratuita scade tra meno di 3 giorni. Attiva OkClient Pro per continuare senza interruzioni.",
+    "dashboardBannerExpired": "La tua prova gratuita è scaduta. Attiva OkClient Pro per mantenere attivi i tuoi clienti e le approvazioni.",
+    "dashboardBannerCta": "Attiva ora"
+  }
+}
