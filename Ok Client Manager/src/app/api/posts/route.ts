@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionCookieName, userFromSession } from "@/lib/onlineBackend";
 import {
   normalizeTags,
+  putPost,
   readPosts,
   sanitizeAspectRatio,
   sanitizePlatform,
   sanitizeStatus,
-  writePosts,
   type SocialPost,
 } from "@/lib/postsStore";
 
 export async function GET() {
-  const posts = readPosts().sort((a, b) =>
+  const posts = (await readPosts()).sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt)
   );
   return NextResponse.json({ posts });
@@ -19,10 +20,13 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as Partial<SocialPost>;
+    const token = request.cookies.get(getSessionCookieName("manager"))?.value;
+    const sessionUser = token ? await userFromSession(token).catch(() => null) : null;
     const now = new Date().toISOString();
 
     const post: SocialPost = {
       id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ownerUserId: sessionUser?.id,
       title: typeof body.title === "string" ? body.title.trim() : "",
       caption: typeof body.caption === "string" ? body.caption : "",
       tags: normalizeTags(body.tags),
@@ -86,9 +90,7 @@ export async function POST(request: NextRequest) {
       updatedAt: now,
     };
 
-    const posts = readPosts();
-    posts.unshift(post);
-    writePosts(posts);
+    await putPost(post);
 
     return NextResponse.json({ post }, { status: 201 });
   } catch {

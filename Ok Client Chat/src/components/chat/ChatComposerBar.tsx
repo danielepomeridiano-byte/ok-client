@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -118,8 +119,8 @@ function toSafeHref(url: string): string | null {
   return null;
 }
 
-export function LinkedMessageText({ text }: { text: string }) {
-  const parts = text.split(MESSAGE_LINK_REGEX);
+export const LinkedMessageText = memo(function LinkedMessageText({ text }: { text: string }) {
+  const parts = useMemo(() => text.split(MESSAGE_LINK_REGEX), [text]);
 
   return (
     <p className="leading-relaxed whitespace-pre-wrap break-words">
@@ -148,7 +149,7 @@ export function LinkedMessageText({ text }: { text: string }) {
       })}
     </p>
   );
-}
+});
 
 interface VoiceAudioPlayerProps {
   src: string;
@@ -186,43 +187,6 @@ export function VoiceAudioPlayer({
     setCurrentTime(0);
     setDuration(fallbackDurationSec);
     setAudioError(false);
-
-    if (fallbackDurationSec > 0 || !src) return;
-
-    let cancelled = false;
-    const AudioCtx =
-      typeof window !== "undefined"
-        ? window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext
-        : undefined;
-    if (!AudioCtx) return;
-
-    fetch(src)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then(async (buf) => {
-        if (!buf || cancelled) return;
-        const ctx = new AudioCtx();
-        try {
-          const decoded = await ctx.decodeAudioData(buf);
-          if (
-            !cancelled &&
-            Number.isFinite(decoded.duration) &&
-            decoded.duration > 0
-          ) {
-            setDuration(decoded.duration);
-          }
-        } catch {
-          // ignore unsupported container decode
-        } finally {
-          ctx.close().catch(() => {});
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
   }, [src, fallbackDurationSec]);
 
   useEffect(() => {
@@ -380,12 +344,12 @@ export function VoiceAudioPlayer({
 
   return (
     <div
-      className={`flex items-center gap-2.5 rounded-2xl border ${
+      className={`flex items-center rounded-2xl border ${
         tone === "neutral" ? "backdrop-blur-md" : ""
       } ${toneStyles.container} ${
         compact
-          ? "flex-1 min-w-0 px-2.5 py-1.5"
-          : "w-[240px] sm:w-[272px] px-3 py-2"
+          ? "flex-1 min-w-0 gap-1.5 px-2 py-1.5 md:gap-2.5 md:px-2.5"
+          : "w-full min-w-[200px] max-w-[248px] gap-2 px-2.5 py-1.5 md:w-[272px] md:max-w-none md:gap-2.5 md:px-3 md:py-2"
       }`}
     >
       <audio
@@ -482,7 +446,7 @@ interface MessageMediaListProps {
   isMe?: boolean;
 }
 
-export function MessageMediaList({
+export const MessageMediaList = memo(function MessageMediaList({
   messageId,
   attachments,
   onImageClick,
@@ -520,6 +484,8 @@ export function MessageMediaList({
                 <img
                   src={src}
                   alt={att.name}
+                  loading="lazy"
+                  decoding="async"
                   className={
                     images.length > 1
                       ? "h-32 w-full object-cover"
@@ -571,16 +537,17 @@ export function MessageMediaList({
       })}
     </div>
   );
-}
+});
 
 interface ChatComposerBarProps {
-  draft: string;
-  onDraftChange: (value: string) => void;
+  draft?: string;
+  onDraftChange?: (value: string) => void;
+  onTypingChange?: (typing: boolean) => void;
   onVoiceRecordingChange?: (recording: boolean) => void;
   pendingFiles: PendingFile[];
   onAddFiles: (files: FileList) => void;
   onRemoveFile: (id: string) => void;
-  onSend: () => Promise<void> | void;
+  onSend: (text?: string) => Promise<boolean | void> | boolean | void;
   onSendVoiceFile: (voiceFile: File) => Promise<void> | void;
   sending: boolean;
   sendError: string | null;
@@ -643,7 +610,7 @@ export function LiveActivityBubble({
       <div className="flex flex-1 min-w-0 justify-start">
         <div
           aria-live="polite"
-          className="max-w-[78%] sm:max-w-[65%] rounded-2xl rounded-bl-sm border border-teal-100/45 bg-teal-200/[0.08] px-3.5 py-2.5 text-white shadow-[0_4px_14px_-6px_rgba(45,212,191,0.14),inset_0_1px_1px_rgba(255,255,255,0.80)] space-y-1.5"
+          className="max-w-[88%] md:max-w-[65%] rounded-2xl rounded-bl-sm border border-teal-100/45 bg-teal-200/[0.08] px-3.5 py-2.5 text-white shadow-[0_4px_14px_-6px_rgba(45,212,191,0.14),inset_0_1px_1px_rgba(255,255,255,0.80)] space-y-1.5"
         >
           <p className="text-[11px] font-semibold leading-tight text-teal-100/90">
             {senderName}
@@ -678,9 +645,10 @@ export function LiveActivityBubble({
 
 const DEFAULT_LIVE_BARS = [24, 38, 52, 34, 62, 44, 70, 48, 58, 36, 46, 28];
 
-export function ChatComposerBar({
+export const ChatComposerBar = memo(function ChatComposerBar({
   draft,
   onDraftChange,
+  onTypingChange,
   onVoiceRecordingChange,
   pendingFiles,
   onAddFiles,
@@ -692,6 +660,24 @@ export function ChatComposerBar({
   disabled = false,
   textInputRef,
 }: ChatComposerBarProps) {
+  const isControlled = draft !== undefined;
+  const [internalDraft, setInternalDraft] = useState("");
+  const effectiveDraft = isControlled ? draft : internalDraft;
+  const prevTypingRef = useRef(false);
+
+  const updateDraftValue = (next: string) => {
+    if (isControlled) {
+      onDraftChange?.(next);
+    } else {
+      setInternalDraft(next);
+    }
+    const nextTyping = next.trim().length > 0;
+    if (nextTyping !== prevTypingRef.current) {
+      prevTypingRef.current = nextTyping;
+      onTypingChange?.(nextTyping);
+    }
+  };
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isRecording, setIsRecording] = useState(false);
@@ -718,7 +704,7 @@ export function ChatComposerBar({
   const elapsedSecRef = useRef(0);
   const previewUrlRef = useRef<string | null>(null);
 
-  const hasContent = draft.trim().length > 0 || pendingFiles.length > 0;
+  const hasContent = effectiveDraft.trim().length > 0 || pendingFiles.length > 0;
 
   useEffect(() => {
     onVoiceRecordingChange?.(isRecording);
@@ -1097,21 +1083,40 @@ export function ChatComposerBar({
       onAddFiles(e.target.files);
     }
     e.target.value = "";
-    setTimeout(() => textInputRef.current?.focus(), 0);
+    setTimeout(() => textInputRef.current?.focus({ preventScroll: true }), 0);
+  }
+
+  async function triggerSend() {
+    if (!hasContent || sending) return;
+    const textToSend = effectiveDraft;
+    if (!isControlled) {
+      setInternalDraft("");
+      if (prevTypingRef.current) {
+        prevTypingRef.current = false;
+        onTypingChange?.(false);
+      }
+    }
+    const res = await onSend(textToSend);
+    if (res === false && !isControlled) {
+      setInternalDraft(textToSend);
+      const restoredTyping = textToSend.trim().length > 0;
+      if (restoredTyping !== prevTypingRef.current) {
+        prevTypingRef.current = restoredTyping;
+        onTypingChange?.(restoredTyping);
+      }
+    }
   }
 
   function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
-    if (hasContent && !sending) {
-      void onSend();
-    }
+    void triggerSend();
   }
 
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       {/* Pending Attachments / Error / Voice Hint */}
       {(pendingFiles.length > 0 || sendError || voiceHint) && (
-        <div className="border-t border-white/20 bg-transparent px-4 py-2.5 space-y-2">
+        <div className="border-t border-white/20 bg-transparent px-2.5 py-2 md:px-4 md:py-2.5 space-y-2">
           {sendError && <p className="text-xs text-rose-200">{sendError}</p>}
           {voiceHint && <p className="text-xs text-white/85">{voiceHint}</p>}
           {pendingFiles.length > 0 && (
@@ -1160,7 +1165,7 @@ export function ChatComposerBar({
       {isRecording && !isLocked && (
         <div
           style={{ transform: `translateY(-${Math.round(slideProgress * 10)}px)` }}
-          className="pointer-events-none absolute -top-20 right-4 z-30 flex flex-col items-center gap-1 rounded-full border border-white/60 bg-white/20 px-2.5 py-2 text-white backdrop-blur-xl backdrop-brightness-[0.86] shadow-lg transition-transform"
+          className="pointer-events-none absolute -top-20 right-2.5 md:right-4 z-30 flex flex-col items-center gap-1 rounded-full border border-white/60 bg-white/20 px-2.5 py-2 text-white backdrop-blur-xl backdrop-brightness-[0.86] shadow-lg transition-transform"
         >
           <Lock className="h-4 w-4" />
           <ArrowUp className="h-3.5 w-3.5 animate-bounce" />
@@ -1169,14 +1174,14 @@ export function ChatComposerBar({
 
       {/* Composer Bar */}
       {isRecording && isLocked ? (
-        <div className="flex items-center gap-2.5 border-t border-white/20 bg-transparent px-4 py-3">
+        <div className="flex items-center gap-1.5 md:gap-2.5 border-t border-white/20 bg-transparent px-2.5 py-2 md:px-4 md:py-3">
           {/* Delete / Discard */}
           <button
             type="button"
             onClick={() => cancelRecording()}
             aria-label="Elimina vocale"
             title="Elimina registrazione"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-rose-200/55 bg-rose-400/20 text-white transition-all hover:scale-105 hover:bg-rose-400/35 active:scale-95 cursor-pointer"
+            className="flex h-9 w-9 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-rose-200/55 bg-rose-400/20 text-white transition-all hover:scale-105 hover:bg-rose-400/35 active:scale-95 cursor-pointer"
           >
             <Trash2 className="h-4.5 w-4.5" />
           </button>
@@ -1192,8 +1197,8 @@ export function ChatComposerBar({
                   compact
                 />
               ) : (
-                <div className="flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/45 bg-white/12 px-4 py-2.5 text-xs text-white/85">
-                  <span>In pausa • {formatDuration(elapsedSec)}</span>
+                <div className="flex flex-1 min-w-0 items-center justify-center gap-2 rounded-2xl border border-white/45 bg-white/12 px-3 py-2 md:px-4 md:py-2.5 text-xs text-white/85">
+                  <span className="truncate">In pausa • {formatDuration(elapsedSec)}</span>
                 </div>
               )}
 
@@ -1203,14 +1208,14 @@ export function ChatComposerBar({
                 onClick={resumeRecording}
                 aria-label="Riprendi registrazione"
                 title="Riprendi registrazione"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-rose-200/65 bg-rose-500/28 text-white shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all hover:scale-105 hover:bg-rose-500/42 active:scale-95 cursor-pointer"
+                className="flex h-9 w-9 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-rose-200/65 bg-rose-500/28 text-white shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all hover:scale-105 hover:bg-rose-500/42 active:scale-95 cursor-pointer"
               >
                 <Mic className="h-4.5 w-4.5" />
               </button>
             </>
           ) : (
             /* Actively Recording Locked State: Live Waveform + Pause */
-            <div className="flex flex-1 items-center justify-between gap-3 rounded-full border border-white/50 bg-white/12 px-3.5 py-2 text-sm text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] min-w-0">
+            <div className="flex flex-1 items-center justify-between gap-2 md:gap-3 rounded-full border border-white/50 bg-white/12 px-2.5 py-1.5 md:px-3.5 md:py-2 text-sm text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] min-w-0">
               <div className="flex items-center gap-2 shrink-0">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" />
                 <span className="font-semibold tabular-nums">
@@ -1233,7 +1238,7 @@ export function ChatComposerBar({
                 onClick={pauseRecording}
                 aria-label="Metti in pausa registrazione"
                 title="Metti in pausa e riascolta"
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/55 bg-white/16 px-3 text-xs font-semibold text-white hover:bg-white/28 transition-colors cursor-pointer"
+                className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/55 bg-white/16 px-2.5 md:px-3 text-xs font-semibold text-white hover:bg-white/28 transition-colors cursor-pointer"
               >
                 <Pause className="h-3.5 w-3.5 fill-white" />
                 <span>Pausa</span>
@@ -1248,7 +1253,7 @@ export function ChatComposerBar({
             disabled={sending}
             aria-label="Invia vocale"
             title="Invia vocale"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/55 bg-white/14 text-white shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all hover:scale-105 hover:bg-white/26 active:scale-95 cursor-pointer"
+            className="flex h-9 w-9 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-white/55 bg-white/14 text-white shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all hover:scale-105 hover:bg-white/26 active:scale-95 cursor-pointer"
           >
             <Send className="h-4.5 w-4.5" />
           </button>
@@ -1256,7 +1261,7 @@ export function ChatComposerBar({
       ) : (
         <form
           onSubmit={handleFormSubmit}
-          className="flex items-center gap-2.5 border-t border-white/20 bg-transparent px-4 py-3"
+          className="flex items-center gap-1.5 md:gap-2.5 border-t border-white/20 bg-transparent px-2.5 py-2 md:px-4 md:py-3"
         >
           <input
             ref={fileInputRef}
@@ -1267,8 +1272,8 @@ export function ChatComposerBar({
           />
 
           {isRecording ? (
-            <div className="flex flex-1 items-center justify-between gap-3 rounded-full border border-white/50 bg-white/12 px-4 py-2.5 text-sm text-white">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-1 min-w-0 items-center justify-between gap-2 md:gap-3 rounded-full border border-white/50 bg-white/12 px-3 py-2 md:px-4 md:py-2.5 text-sm text-white">
+              <div className="flex items-center gap-2 shrink-0">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse" />
                 <span className="font-semibold tabular-nums">
                   {formatDuration(elapsedSec)}
@@ -1285,7 +1290,7 @@ export function ChatComposerBar({
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Allega foto o documenti"
                 title="Allega foto, file o documenti"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/50 bg-white/12 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] transition-all hover:scale-105 hover:bg-white/22 cursor-pointer"
+                className="flex h-10 w-10 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-white/50 bg-white/12 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] transition-all hover:scale-105 hover:bg-white/22 cursor-pointer"
               >
                 <Paperclip className="h-4.5 w-4.5" />
               </button>
@@ -1293,10 +1298,10 @@ export function ChatComposerBar({
               <input
                 ref={textInputRef}
                 type="text"
-                value={draft}
-                onChange={(e) => onDraftChange(e.target.value)}
+                value={effectiveDraft}
+                onChange={(e) => updateDraftValue(e.target.value)}
                 placeholder="Scrivi un messaggio..."
-                className="flex-1 rounded-full border border-white/50 bg-white/12 px-4 py-2.5 text-sm text-white placeholder:text-white/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] focus:outline-none focus:ring-2 focus:ring-white/60 focus:bg-white/18 transition-all"
+                className="flex-1 min-w-0 rounded-full border border-white/50 bg-white/12 px-3.5 py-2 md:px-4 md:py-2.5 text-sm text-white placeholder:text-white/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.75)] focus:outline-none focus:ring-2 focus:ring-white/60 focus:bg-white/18 transition-all"
               />
             </>
           )}
@@ -1304,10 +1309,10 @@ export function ChatComposerBar({
           {hasContent ? (
             <button
               type="button"
-              onClick={() => void onSend()}
+              onClick={() => void triggerSend()}
               disabled={sending}
               aria-label="Invia messaggio"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/55 bg-white/14 text-white shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all hover:scale-105 hover:bg-white/26 active:scale-95 disabled:opacity-45 cursor-pointer"
+              className="flex h-10 w-10 md:h-11 md:w-11 shrink-0 items-center justify-center rounded-full border border-white/55 bg-white/14 text-white shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all hover:scale-105 hover:bg-white/26 active:scale-95 disabled:opacity-45 cursor-pointer"
             >
               <Send className="h-4.5 w-4.5" />
             </button>
@@ -1321,7 +1326,7 @@ export function ChatComposerBar({
               disabled={disabled || sending}
               aria-label="Registra messaggio vocale"
               title="Tieni premuto per inviare • Tocca o scorri su per bloccare e mettere in pausa"
-              className={`flex h-11 w-11 shrink-0 touch-none select-none items-center justify-center rounded-full border shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all cursor-pointer ${
+              className={`flex h-10 w-10 md:h-11 md:w-11 shrink-0 touch-none select-none items-center justify-center rounded-full border shadow-[0_8px_22px_-6px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all cursor-pointer ${
                 isRecording
                   ? "scale-115 border-rose-200/80 bg-rose-500/40 text-white"
                   : "border-white/55 bg-white/14 text-white hover:scale-105 hover:bg-white/26"
@@ -1334,4 +1339,4 @@ export function ChatComposerBar({
       )}
     </div>
   );
-}
+});

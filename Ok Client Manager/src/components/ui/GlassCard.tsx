@@ -19,7 +19,7 @@ export function GlassCard({
 }: GlassCardProps) {
   return (
     <div
-      className={`rounded-3xl border text-white shadow-[0_12px_32px_-10px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-all duration-200 ${intensityClasses[intensity]} ${className}`}
+      className={`rounded-3xl border text-white shadow-[0_12px_32px_-10px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] transition-[background-color,border-color,box-shadow,transform] duration-200 ${intensityClasses[intensity]} ${className}`}
       {...props}
     >
       {children}

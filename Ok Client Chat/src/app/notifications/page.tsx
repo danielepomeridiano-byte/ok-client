@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, ChevronDown, ChevronUp, MessageCircle } from "lucide-react";
@@ -9,21 +9,31 @@ import {
   ClientShell,
   type ClientAccount,
 } from "@/components/ClientShell";
+import {
+  getInitialClientAccount,
+  saveClientAccountCache,
+} from "@/lib/avatarCache";
+import {
+  publicUserToClientAccount,
+  type AuthPublicUserPayload,
+} from "@/lib/authFormat";
+import {
+  markConversationReadSmart,
+  useMessagingSync,
+  type MessagingMessage,
+} from "@/lib/messagingStore";
+import { resolveChatContactIdentity } from "@/lib/chatContactDisplay";
 
-interface NotificationMessage {
-  id: string;
-  fromPhone: string;
-  senderName: string;
-  text: string;
-  attachment?: { name: string };
-  attachments?: Array<{ name: string }>;
-  timeLabel: string;
-  createdAt: string;
-}
+type NotificationMessage = MessagingMessage;
 
 interface NotificationGroup {
   peerPhone: string;
   displayName: string;
+  isSavedContact: boolean;
+  usernameLabel: string | null;
+  role?: "manager" | "client";
+  roleLabel: string;
+  avatarSeed: string;
   count: number;
   latestTime: string;
   messages: Array<{
@@ -55,63 +65,52 @@ function getInitials(name: string): string {
 
 export default function ClientNotificationsPage() {
   const router = useRouter();
-  const [account, setAccount] = useState<ClientAccount | null>(null);
-  const [ready, setReady] = useState(false);
-  const [messages, setMessages] = useState<NotificationMessage[]>([]);
-  const [aliases, setAliases] = useState<
-    Array<{ contactPhone: string; customName: string }>
-  >([]);
-  const [accounts, setAccounts] = useState<
-    Array<{ phone: string; name: string }>
-  >([]);
-  const [readCursors, setReadCursors] = useState<
-    Array<{ peerPhone: string; lastReadAt: string }>
-  >([]);
+  const [account, setAccount] = useState<ClientAccount | null>(() =>
+    getInitialClientAccount()
+  );
+  const [ready, setReady] = useState(() => Boolean(getInitialClientAccount()));
+  const messaging = useMessagingSync(account?.phone);
+  const messages = messaging.messages;
+  const aliases = messaging.aliases;
+  const accounts = messaging.accounts;
+  const readCursors = messaging.readCursors;
   const [expandedPhones, setExpandedPhones] = useState<Record<string, boolean>>(
     {}
   );
 
   useEffect(() => {
+    let localAcc: ClientAccount | null = null;
     try {
       const saved = localStorage.getItem(CLIENT_ACCOUNT_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as ClientAccount;
-        if (parsed?.phone) setAccount(parsed);
+        if (parsed?.phone) {
+          localAcc = parsed;
+          setAccount(parsed);
+        }
       }
     } catch {
       // ignore
     }
     setReady(true);
+
+    let cancelled = false;
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { user?: AuthPublicUserPayload | null } | null) => {
+        if (cancelled || !data?.user) return;
+        const synced = publicUserToClientAccount(data.user, localAcc ?? undefined);
+        if (synced.phone) {
+          const savedAcc = saveClientAccountCache(synced, { avatarResolved: true });
+          setAccount(savedAcc);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  const loadNotifications = useCallback(async () => {
-    if (!account?.phone) return;
-    try {
-      const res = await fetch(
-        `/api/messaging/messages?userPhone=${encodeURIComponent(account.phone)}`
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        messages?: NotificationMessage[];
-        aliases?: Array<{ contactPhone: string; customName: string }>;
-        accounts?: Array<{ phone: string; name: string }>;
-        readCursors?: Array<{ peerPhone: string; lastReadAt: string }>;
-      };
-      if (Array.isArray(data.messages)) setMessages(data.messages);
-      if (Array.isArray(data.aliases)) setAliases(data.aliases);
-      if (Array.isArray(data.accounts)) setAccounts(data.accounts);
-      if (Array.isArray(data.readCursors)) setReadCursors(data.readCursors);
-    } catch {
-      // ignore
-    }
-  }, [account?.phone]);
-
-  useEffect(() => {
-    if (!account?.phone) return;
-    loadNotifications();
-    const timer = setInterval(loadNotifications, 2000);
-    return () => clearInterval(timer);
-  }, [account?.phone, loadNotifications]);
 
   const groups = useMemo<NotificationGroup[]>(() => {
     if (!account?.phone) return [];
@@ -139,12 +138,21 @@ export default function ClientNotificationsPage() {
       const latest = msgs[0];
       const alias = aliases.find((a) => phonesMatch(a.contactPhone, peerPhone));
       const acc = accounts.find((a) => phonesMatch(a.phone, peerPhone));
-      const displayName =
-        alias?.customName || acc?.name || latest.senderName || peerPhone;
+      const identity = resolveChatContactIdentity({
+        phone: peerPhone,
+        aliasName: alias?.customName,
+        account: acc,
+        fallbackRole: latest.senderRole,
+      });
 
       result.push({
         peerPhone,
-        displayName,
+        displayName: identity.displayName,
+        isSavedContact: identity.isSavedContact,
+        usernameLabel: identity.usernameLabel,
+        role: identity.role,
+        roleLabel: identity.roleLabel,
+        avatarSeed: identity.avatarSeed,
         count: msgs.length,
         latestTime: latest.timeLabel,
         messages: msgs.map((m) => ({
@@ -162,13 +170,9 @@ export default function ClientNotificationsPage() {
     return result;
   }, [account?.phone, messages, readCursors, aliases, accounts]);
 
-  async function handleOpenGroup(peerPhone: string) {
+  function handleOpenGroup(peerPhone: string) {
     if (account?.phone) {
-      await fetch("/api/messaging/read", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ownerPhone: account.phone, peerPhone }),
-      }).catch(() => {});
+      markConversationReadSmart(account.phone, peerPhone, { force: true });
     }
     router.push(`/?phone=${encodeURIComponent(peerPhone)}`);
   }
@@ -186,7 +190,7 @@ export default function ClientNotificationsPage() {
     <ClientShell account={account} onAccountUpdate={setAccount}>
       <div className="mx-auto w-full max-w-[1100px] space-y-6">
         {!account ? (
-          <div className="rounded-3xl border border-white/60 bg-white/16 p-10 text-center text-white backdrop-blur-xl backdrop-saturate-150 backdrop-brightness-[0.86] space-y-4">
+          <div className="rounded-2xl md:rounded-3xl border border-white/60 bg-white/16 p-6 md:p-10 text-center text-white backdrop-blur-xl backdrop-saturate-150 backdrop-brightness-[0.86] space-y-4">
             <p className="text-sm text-white/85">
               Accedi nella sezione Chat per visualizzare le notifiche.
             </p>
@@ -198,7 +202,7 @@ export default function ClientNotificationsPage() {
             </Link>
           </div>
         ) : (
-          <div className="rounded-3xl border border-white/60 bg-white/16 text-white backdrop-blur-xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_12px_32px_-10px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] divide-y divide-white/25 overflow-hidden">
+          <div className="rounded-2xl md:rounded-3xl border border-white/60 bg-white/16 text-white backdrop-blur-xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_12px_32px_-10px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)] divide-y divide-white/25 overflow-hidden">
             {groups.map((group) => {
               const isExpanded = Boolean(expandedPhones[group.peerPhone]);
               const latestPreview = group.messages[0]?.preview ?? "";
@@ -207,24 +211,40 @@ export default function ClientNotificationsPage() {
                 <div
                   key={group.peerPhone}
                   onClick={() => handleOpenGroup(group.peerPhone)}
-                  className="p-4 sm:p-5 bg-white/10 hover:bg-white/20 cursor-pointer transition-colors space-y-2.5"
+                  className="p-3.5 md:p-5 bg-white/10 hover:bg-white/20 cursor-pointer transition-colors space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/60 bg-white/18 text-xs font-bold text-white">
-                        {getInitials(group.displayName) || (
+                        {getInitials(group.avatarSeed) || (
                           <MessageCircle className="h-4 w-4" />
                         )}
                       </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
                           <p className="text-sm font-semibold text-white truncate">
                             {group.displayName}
                           </p>
-                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">
-                            {group.count}
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              group.role === "manager"
+                                ? "border-sky-200/55 bg-sky-400/20 text-sky-100"
+                                : group.role === "client"
+                                  ? "border-emerald-200/55 bg-emerald-400/20 text-emerald-100"
+                                  : "border-white/35 bg-white/10 text-white/75"
+                            }`}
+                          >
+                            {group.roleLabel}
+                          </span>
+                          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">
+                            {group.count > 99 ? "99+" : group.count}
                           </span>
                         </div>
+                        {!group.isSavedContact && (
+                          <p className="text-[11px] font-medium text-sky-100/90 truncate">
+                            {group.usernameLabel ?? "Username non disponibile"}
+                          </p>
+                        )}
                         <p className="mt-0.5 text-xs text-white/80 truncate">
                           {latestPreview}
                         </p>
@@ -258,7 +278,7 @@ export default function ClientNotificationsPage() {
                   {isExpanded && group.messages.length > 1 && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="ml-13 space-y-1.5 rounded-2xl border border-white/35 bg-white/10 p-3"
+                      className="ml-0 md:ml-13 space-y-1.5 rounded-2xl border border-white/35 bg-white/10 p-3"
                     >
                       {group.messages.map((m) => (
                         <div
@@ -278,7 +298,7 @@ export default function ClientNotificationsPage() {
             })}
 
             {groups.length === 0 && (
-              <div className="p-12 text-center text-sm text-white/75 flex flex-col items-center gap-2">
+              <div className="p-8 md:p-12 text-center text-sm text-white/75 flex flex-col items-center gap-2">
                 <Bell className="h-6 w-6 text-white/60" />
                 Nessuna notifica al momento.
               </div>

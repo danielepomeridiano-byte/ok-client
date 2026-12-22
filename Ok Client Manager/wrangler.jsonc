@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ok-client-manager",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-21",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ok-client-db",
+      "database_id": "007dc9d7-041d-40b4-bd76-0d8eb26bbbd2"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_APP_URL": "https://ok-client-manager.danielepomeridiano.workers.dev"
+  }
+}

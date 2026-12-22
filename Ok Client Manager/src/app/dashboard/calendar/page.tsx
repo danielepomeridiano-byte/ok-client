@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Calendar as CalendarIcon,
   CalendarPlus,
@@ -167,7 +167,7 @@ function getGoogleCalendarUrl(ev: CalendarEvent): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-export default function CalendarPage() {
+function CalendarPageContent() {
   const today = useMemo(() => new Date(), []);
   const [currentMonth, setCurrentMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
@@ -279,15 +279,15 @@ export default function CalendarPage() {
 
   return (
     <DashboardShell>
-      <div className="w-full max-w-[1440px] mx-auto -mt-2 sm:-mt-3 lg:-mt-4">
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+      <div className="w-full max-w-[1440px] mx-auto mt-0 md:-mt-3 lg:-mt-4">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-6">
           {/* Monthly Grid */}
-          <GlassCard intensity="strong" className="xl:col-span-2 p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">
+          <GlassCard intensity="strong" className="xl:col-span-2 p-3.5 md:p-6 space-y-3 md:space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base md:text-lg font-semibold text-white">
                 {MONTHS_IT[currentMonth.getMonth()]} {currentMonth.getFullYear()}
               </h2>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 md:gap-2">
                 <button
                   type="button"
                   onClick={() => openNewEventModal()}
@@ -344,7 +344,7 @@ export default function CalendarPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold text-white/80 pb-1">
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] md:text-xs font-semibold text-white/80 pb-1">
               {WEEKDAYS.map((day) => (
                 <div key={day} className="py-1">
                   {day}
@@ -352,7 +352,7 @@ export default function CalendarPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-7 gap-1 md:gap-1.5">
               {calendarDays.map(({ date: cellDate, inMonth }) => {
                 const key = formatDateKey(cellDate);
                 const dayEvents = eventsByDate[key] ?? [];
@@ -364,7 +364,7 @@ export default function CalendarPage() {
                     key={key}
                     type="button"
                     onClick={() => setSelectedDate(key)}
-                    className={`min-h-[82px] rounded-xl border p-1.5 text-left transition-all flex flex-col justify-between backdrop-blur-md backdrop-saturate-150 backdrop-brightness-[0.86] ${
+                    className={`min-h-[54px] md:min-h-[82px] rounded-lg md:rounded-xl border p-1 md:p-1.5 text-left transition-all flex flex-col justify-between backdrop-blur-md backdrop-saturate-150 backdrop-brightness-[0.86] ${
                       isSelected
                         ? "border-white/85 bg-white/28 ring-1 ring-white/60 shadow-[inset_0_1px_1px_rgba(255,255,255,0.8)]"
                         : "border-white/45 bg-white/14 hover:bg-white/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]"
@@ -372,7 +372,7 @@ export default function CalendarPage() {
                   >
                     <div className="flex items-center justify-between w-full">
                       <span
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                        className={`inline-flex h-5 w-5 md:h-6 md:w-6 items-center justify-center rounded-full text-[11px] md:text-xs font-semibold ${
                           isToday
                             ? "bg-white/35 border border-white text-white font-bold"
                             : "text-white"
@@ -387,11 +387,11 @@ export default function CalendarPage() {
                       )}
                     </div>
 
-                    <div className="space-y-1 w-full mt-1">
+                    <div className="space-y-0.5 md:space-y-1 w-full mt-1">
                       {dayEvents.slice(0, 2).map((ev) => (
                         <div
                           key={ev.id}
-                          className={`truncate rounded px-1.5 py-0.5 text-[10px] font-medium border ${
+                          className={`truncate rounded border font-medium max-md:h-1.5 max-md:px-0 max-md:py-0 max-md:text-[0px] max-md:leading-none max-md:overflow-hidden md:px-1.5 md:py-0.5 md:text-[10px] ${
                             CATEGORY_STYLES[ev.category]
                           }`}
                         >
@@ -399,7 +399,7 @@ export default function CalendarPage() {
                         </div>
                       ))}
                       {dayEvents.length > 2 && (
-                        <div className="text-[10px] text-white/75 pl-1">
+                        <div className="hidden md:block text-[10px] text-white/75 pl-1">
                           +{dayEvents.length - 2} altri
                         </div>
                       )}
@@ -411,7 +411,7 @@ export default function CalendarPage() {
           </GlassCard>
 
           {/* Selected Day Agenda */}
-          <GlassCard intensity="strong" className="p-4 sm:p-6 space-y-4 h-fit">
+          <GlassCard intensity="strong" className="p-3.5 md:p-6 space-y-4 h-fit">
             <div className="flex items-center justify-between border-b border-white/30 pb-3">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wider text-white/75">
@@ -519,10 +519,10 @@ export default function CalendarPage() {
 
       {/* Create Event Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-3 md:p-4">
           <GlassCard
             intensity="medium"
-            className={`w-full max-w-lg p-6 space-y-5 transition-none ${
+            className={`liquid-glass-scroll w-full max-w-lg max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible p-4 md:p-6 space-y-4 md:space-y-5 transition-none ${
               activePicker ? "opacity-60 pointer-events-none" : ""
             }`}
           >
@@ -649,13 +649,13 @@ export default function CalendarPage() {
 
           {activePicker && (
             <div
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 p-4"
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 p-3 md:p-4"
               onClick={() => setActivePicker(null)}
             >
               {activePicker === "date" ? (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="w-80 rounded-3xl border border-white/60 bg-white/16 p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.3),inset_0_1px_1px_rgba(255,255,255,0.8)]"
+                  className="w-full max-w-[320px] max-h-[85dvh] overflow-y-auto md:w-80 md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/16 p-4 md:p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.3),inset_0_1px_1px_rgba(255,255,255,0.8)]"
                 >
                   <div className="mb-4 flex items-center justify-between">
                     <button
@@ -762,7 +762,7 @@ export default function CalendarPage() {
                   return (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="w-72 rounded-3xl border border-white/60 bg-white/16 p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.3),inset_0_1px_1px_rgba(255,255,255,0.8)]"
+                      className="w-full max-w-[288px] max-h-[85dvh] overflow-y-auto md:w-72 md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/16 p-4 md:p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_24px_60px_-12px_rgba(15,23,42,0.3),inset_0_1px_1px_rgba(255,255,255,0.8)]"
                     >
                       <div className="mb-4 flex items-center justify-between border-b border-white/25 pb-3">
                         <span className="text-xs font-semibold uppercase tracking-wider text-white/80">
@@ -837,5 +837,13 @@ export default function CalendarPage() {
         </div>
       )}
     </DashboardShell>
+  );
+}
+
+export default function CalendarPage() {
+  return (
+    <Suspense fallback={null}>
+      <CalendarPageContent />
+    </Suspense>
   );
 }

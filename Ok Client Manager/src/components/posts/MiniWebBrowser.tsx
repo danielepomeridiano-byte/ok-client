@@ -521,9 +521,9 @@ export function MiniWebBrowser({
   }
 
   return (
-    <div className="flex h-full min-h-[540px] max-h-[calc(100vh-180px)] flex-col overflow-hidden rounded-3xl border border-white/60 bg-white/14 text-white backdrop-blur-xl backdrop-saturate-150 backdrop-brightness-[0.94] shadow-[0_12px_32px_-10px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)]">
+    <div className="flex h-[calc(100dvh-16rem)] min-h-[420px] max-h-[calc(100dvh-13rem)] md:h-full md:min-h-[540px] md:max-h-[calc(100vh-180px)] flex-col overflow-hidden rounded-2xl md:rounded-3xl border border-white/60 bg-white/14 text-white backdrop-blur-xl backdrop-saturate-150 backdrop-brightness-[0.94] shadow-[0_12px_32px_-10px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.8)]">
       {/* Top Chrome */}
-      <div className="border-b border-white/25 bg-white/[0.06] px-4 py-3">
+      <div className="border-b border-white/25 bg-white/[0.06] px-3 py-2.5 md:px-4 md:py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -580,7 +580,7 @@ export function MiniWebBrowser({
                     ? ` • ${fastModel.name} (${formatSizeGb(fastModel.size)})`
                     : " • 1.3 GB"
                 }`}
-                className={`rounded-full px-3 py-1 text-[10px] font-semibold transition-all cursor-pointer ${
+                className={`rounded-full px-2.5 md:px-3 py-1 text-[10px] font-semibold transition-all cursor-pointer ${
                   chatMode === "fast"
                     ? "bg-white/28 text-white shadow-[0_2px_10px_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.65)]"
                     : "text-white/70 hover:text-white"
@@ -596,7 +596,7 @@ export function MiniWebBrowser({
                     ? ` • ${thinkModel.name} (${formatSizeGb(thinkModel.size)})`
                     : " • 4.7 GB"
                 }`}
-                className={`rounded-full px-3 py-1 text-[10px] font-semibold transition-all cursor-pointer ${
+                className={`rounded-full px-2.5 md:px-3 py-1 text-[10px] font-semibold transition-all cursor-pointer ${
                   chatMode === "think"
                     ? "bg-white/28 text-white shadow-[0_2px_10px_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.65)]"
                     : "text-white/70 hover:text-white"
@@ -936,7 +936,7 @@ export function MiniWebBrowser({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-white/20 bg-white/[0.06] p-3"
+        className="border-t border-white/20 bg-white/[0.06] p-2.5 md:p-3"
       >
         <div className="flex items-end gap-2">
           <textarea
@@ -945,7 +945,7 @@ export function MiniWebBrowser({
             onKeyDown={handleKeyDown}
             rows={1}
             placeholder="Scrivi una domanda o chiedi un post..."
-            className="max-h-28 min-h-[38px] flex-1 resize-none rounded-2xl border border-white/45 bg-white/12 px-3.5 py-2 text-xs text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-white/55"
+            className="max-h-28 min-h-[38px] flex-1 min-w-0 resize-none rounded-2xl border border-white/45 bg-white/12 px-3.5 py-2 text-xs text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-white/55"
           />
           {generating ? (
             <button

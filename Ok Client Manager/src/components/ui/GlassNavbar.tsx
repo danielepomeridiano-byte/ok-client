@@ -20,12 +20,14 @@ export function GlassNavbar() {
   }
 
   return (
-    <header className="sticky top-0 z-30 px-4 pt-4 sm:px-6">
-      <nav className="mx-auto max-w-6xl rounded-2xl border border-white/70 bg-white/65 px-4 sm:px-5 py-3 backdrop-blur-xl shadow-[0_10px_30px_-10px_rgba(15,23,42,0.1)] flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 px-3 pt-3 md:px-6 md:pt-4">
+      <nav className="mx-auto max-w-6xl rounded-2xl border border-white/70 bg-white/65 px-3 py-2.5 md:px-5 md:py-3 backdrop-blur-xl shadow-[0_10px_30px_-10px_rgba(15,23,42,0.1)] flex items-center justify-between gap-2 md:gap-4">
         <Link href="/dashboard" className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white font-bold text-sm shadow-sm">
-            OK
-          </div>
+          <img
+            src="/ok-icon.png"
+            alt={tBrand("name")}
+            className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-slate-900/10"
+          />
           <span className="text-lg font-semibold tracking-tight text-slate-900">
             {tBrand("name")}
           </span>

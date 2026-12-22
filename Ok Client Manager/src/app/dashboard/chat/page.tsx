@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,16 +11,15 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   Check,
-  CheckCheck,
   MessageCircle,
   Pencil,
   Phone,
-  Pin,
   Plus,
-  Reply,
   Search,
   Send,
   Trash2,
@@ -34,14 +34,14 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import {
   ChatComposerBar,
-  LinkedMessageText,
   LiveActivityBubble,
   LiveActivityInline,
-  MessageMediaList,
   type PendingFile,
   type SharedAttachment,
 } from "@/components/chat/ChatComposerBar";
+import { ChatMessageItem } from "@/components/chat/ChatMessageItem";
 import { ProfileAvatar } from "@/components/chat/ProfileAvatar";
+import { getInitialManagerProfile } from "@/lib/avatarCache";
 import {
   DeleteMessageModal,
   MessageContextMenu,
@@ -49,7 +49,6 @@ import {
   MessageInfoModal,
   PinnedMessagesBanner,
   ReplyPreviewBar,
-  ReplyQuoteBlock,
   SelectionActionBar,
   getActionableMessagePreview,
   type ReplyReference,
@@ -58,72 +57,73 @@ import {
   installChatAudioUnlock,
   playMessageSentSound,
 } from "@/lib/chatSounds";
-import { PostPreviewCard } from "@/components/posts/PostPreviewCard";
-import { ChatPostPickerModal } from "@/components/posts/ChatPostPickerModal";
+import { useMobileChatViewport } from "@/lib/useMobileChatViewport";
 import {
   formatPostShareTextClient,
   toPostPreviewClient,
   type SharedPostPreview,
   type SocialPost,
 } from "@/lib/postTypes";
+import {
+  addOptimisticMessage,
+  applyAliasChange,
+  applyDeletedMessages,
+  applyDeletedThread,
+  applyEditedMessage,
+  applyPinnedMessages,
+  markConversationReadSmart,
+  reconcileOptimisticMessage,
+  refreshMessagingNow,
+  removeOptimisticMessage,
+  useMessagingSync,
+  type LiveActivityKind,
+  type MessagingAccount,
+  type MessagingMessage,
+} from "@/lib/messagingStore";
+import {
+  fetchAuthUserCached,
+  getCachedClients,
+  isClientsCacheFresh,
+  setCachedClients,
+} from "@/lib/sectionCache";
+import { resolveChatContactIdentity } from "@/lib/chatContactDisplay";
 
-interface SharedMessage {
-  id: string;
-  fromPhone: string;
-  toPhone: string;
-  senderRole: "manager" | "client";
-  senderName: string;
-  text: string;
-  attachment?: SharedAttachment;
-  attachments?: SharedAttachment[];
-  postPreview?: SharedPostPreview;
-  createdAt: string;
-  timeLabel: string;
-  editedAt?: string;
-  pinned?: boolean;
-  pinnedAt?: string;
-  readAt?: string;
-  replyTo?: ReplyReference;
-}
+const ChatPostPickerModal = dynamic(
+  () =>
+    import("@/components/posts/ChatPostPickerModal").then(
+      (m) => m.ChatPostPickerModal
+    ),
+  { ssr: false }
+);
 
-interface SharedReadCursor {
-  ownerPhone: string;
-  peerPhone: string;
-  lastReadAt: string;
-}
+const INITIAL_VISIBLE_MESSAGES = 60;
+const VISIBLE_MESSAGES_STEP = 60;
 
-interface SharedAccount {
-  id: string;
-  role: "manager" | "client";
-  name: string;
-  phone: string;
-  avatarUrl?: string;
-  lastSeenAt?: string;
-}
-
-interface SharedAlias {
-  ownerPhone: string;
-  contactPhone: string;
-  customName: string;
-}
-
-type LiveActivityKind = "typing" | "recording";
-
-interface SharedLiveActivity {
-  fromPhone: string;
-  toPhone: string;
-  kind: LiveActivityKind;
-  updatedAt: string;
-}
+type SharedMessage = MessagingMessage;
+type SharedAccount = MessagingAccount;
 
 interface ChatContact {
   phone: string;
-  defaultName: string;
   displayName: string;
+  isSavedContact: boolean;
+  savedAlias?: string;
+  savedClientName?: string;
+  profileUsername?: string;
+  usernameLabel: string | null;
+  detailsUsernameLabel: string;
+  inlineAuthorLabel: string;
+  avatarSeed: string;
+  avatarFallback: string;
   registeredRole?: "manager" | "client";
+  roleLabel: string;
   avatarUrl?: string;
   lastSeenAt?: string;
   messages: SharedMessage[];
+}
+
+function formatNowTimeLabel(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 function phonesMatch(a: string, b: string): boolean {
@@ -197,19 +197,35 @@ export default function ManagerChatPage() {
     name: string;
     email: string;
     phone: string;
-  } | null>(null);
+  } | null>(() => {
+    const cached = getInitialManagerProfile();
+    if (!cached) return null;
+    return {
+      id: cached.id,
+      name: cached.name,
+      email: cached.email,
+      phone: cached.phone,
+    };
+  });
   const [phoneSetupInput, setPhoneSetupInput] = useState("");
   const [savingPhone, setSavingPhone] = useState(false);
 
-  const [messages, setMessages] = useState<SharedMessage[]>([]);
-  const [accounts, setAccounts] = useState<SharedAccount[]>([]);
-  const [aliases, setAliases] = useState<SharedAlias[]>([]);
-  const [peerReadCursors, setPeerReadCursors] = useState<SharedReadCursor[]>([]);
-  const [peerActivities, setPeerActivities] = useState<SharedLiveActivity[]>([]);
+  const messaging = useMessagingSync(manager?.phone, {
+    highPriority: true,
+    pollActivities: true,
+    avatarCacheScope: manager?.id,
+  });
+  const messages = messaging.messages;
+  const accounts = messaging.accounts;
+  const aliases = messaging.aliases;
+  const peerReadCursors = messaging.peerReadCursors;
+  const peerActivities = messaging.activities;
+
+  const [isTyping, setIsTyping] = useState(false);
   const [isVoiceRecording, setIsVoiceRecording] = useState(false);
   const [localClients, setLocalClients] = useState<
     Array<{ id: string; name: string; contact_email?: string; phone?: string }>
-  >([]);
+  >(() => getCachedClients() ?? []);
 
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [newChatTab, setNewChatTab] = useState<"clients" | "create">("clients");
@@ -227,14 +243,35 @@ export default function ManagerChatPage() {
 
   const [activePhone, setActivePhone] = useState<string>("");
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [visibleMsgLimit, setVisibleMsgLimit] = useState(INITIAL_VISIBLE_MESSAGES);
   const [search, setSearch] = useState("");
-  const [draft, setDraft] = useState("");
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
   const [editingAlias, setEditingAlias] = useState(false);
   const [aliasInput, setAliasInput] = useState("");
+  const [contactPopoverPos, setContactPopoverPos] = useState<{
+    top: number;
+    right: number;
+  } | null>(null);
+  const contactEditBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!editingAlias) return;
+    const updatePos = () => {
+      const btn = contactEditBtnRef.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      setContactPopoverPos({
+        top: Math.max(8, Math.round(rect.bottom + 8)),
+        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+      });
+    };
+    updatePos();
+    window.addEventListener("resize", updatePos);
+    return () => window.removeEventListener("resize", updatePos);
+  }, [editingAlias]);
   const [lightboxImage, setLightboxImage] = useState<{
     url: string;
     name: string;
@@ -265,6 +302,9 @@ export default function ManagerChatPage() {
     offsetX: number;
   } | null>(null);
 
+  const chatViewportRef = useRef<HTMLDivElement | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const sendingRef = useRef(false);
@@ -277,7 +317,11 @@ export default function ManagerChatPage() {
     toPhone: string;
     kind: LiveActivityKind | null;
   }>({ toPhone: "", kind: null });
-  const prevActivitiesRef = useRef<SharedLiveActivity[]>([]);
+  const pendingScrollRestoreRef = useRef<number | null>(null);
+  const lastThreadPhoneRef = useRef<string>("");
+  const lastThreadCountRef = useRef<number>(0);
+  const selectionModeRef = useRef(false);
+  selectionModeRef.current = selectionMode;
   const swipeStateRef = useRef<{
     msg: SharedMessage;
     pointerId: number;
@@ -289,46 +333,58 @@ export default function ManagerChatPage() {
 
   useEffect(() => {
     installChatAudioUnlock();
-    const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => {
-      if (!data.user) return;
-      const meta = data.user.user_metadata as
-        | { full_name?: string; phone?: string }
-        | undefined;
-      const email = data.user.email ?? "";
+    let cancelled = false;
+    void fetchAuthUserCached().then((user) => {
+      if (cancelled || !user) return;
+      const meta = user.user_metadata;
+      const email = user.email ?? "";
       const name =
         meta?.full_name?.trim() || (email ? email.split("@")[0] : "Manager");
-      const phone = meta?.phone?.trim() ?? "";
-      setManager({ id: data.user.id, name, email, phone });
+      const phone = user.phone?.trim() || meta?.phone?.trim() || "";
+      setManager((prev) =>
+        prev &&
+        prev.id === user.id &&
+        prev.name === name &&
+        prev.email === email &&
+        prev.phone === phone
+          ? prev
+          : { id: user.id, name, email, phone }
+      );
 
-      supabase
-        .from("clients")
-        .select("id, name, contact_email, phone")
-        .order("created_at", { ascending: false })
-        .then(({ data: dbClients }) => {
-          if (Array.isArray(dbClients) && dbClients.length > 0) {
-            setLocalClients(
-              dbClients.map((c) => ({
+      if (!isClientsCacheFresh()) {
+        const supabase = createClient();
+        supabase
+          .from("clients")
+          .select("id, name, contact_email, phone")
+          .order("created_at", { ascending: false })
+          .then(({ data: dbClients }: any) => {
+            if (cancelled) return;
+            if (Array.isArray(dbClients) && dbClients.length > 0) {
+              const mapped = dbClients.map((c: any) => ({
                 id: String(c.id),
                 name: String(c.name ?? ""),
                 contact_email: c.contact_email ? String(c.contact_email) : undefined,
                 phone: c.phone ? String(c.phone) : undefined,
-              }))
-            );
-          }
-        });
+              }));
+              setCachedClients(mapped);
+              setLocalClients(mapped);
+            }
+          });
+      }
     });
 
-    try {
-      const raw = localStorage.getItem("okclient_mock_db_clients");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setLocalClients((prev) => (prev.length > 0 ? prev : parsed));
+    if (localClients.length === 0) {
+      try {
+        const raw = localStorage.getItem("okclient_mock_db_clients");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            setLocalClients((prev) => (prev.length > 0 ? prev : parsed));
+          }
         }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
 
     if (typeof window !== "undefined") {
@@ -338,35 +394,15 @@ export default function ManagerChatPage() {
         setMobileShowChat(true);
       }
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const fetchChatData = useCallback(async () => {
     if (!manager?.phone) return;
-    try {
-      const res = await fetch(
-        `/api/messaging/messages?userPhone=${encodeURIComponent(manager.phone)}`
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        messages?: SharedMessage[];
-        accounts?: SharedAccount[];
-        aliases?: SharedAlias[];
-        peerReadCursors?: SharedReadCursor[];
-        activities?: SharedLiveActivity[];
-      };
-      if (Array.isArray(data.messages)) setMessages(data.messages);
-      if (Array.isArray(data.accounts)) setAccounts(data.accounts);
-      if (Array.isArray(data.aliases)) setAliases(data.aliases);
-      if (Array.isArray(data.peerReadCursors)) {
-        setPeerReadCursors(data.peerReadCursors);
-      }
-      if (Array.isArray(data.activities)) {
-        prevActivitiesRef.current = data.activities;
-        setPeerActivities(data.activities);
-      }
-    } catch {
-      // ignore
-    }
+    await refreshMessagingNow(manager.phone, true);
   }, [manager?.phone]);
 
   useEffect(() => {
@@ -406,8 +442,6 @@ export default function ManagerChatPage() {
 
   useEffect(() => {
     if (!manager?.phone) return;
-    fetchChatData();
-    const interval = setInterval(fetchChatData, 2000);
     const onAccountUpdated = (ev: Event) => {
       const detail = (
         ev as CustomEvent<{ name?: string; phone?: string } | undefined>
@@ -423,57 +457,13 @@ export default function ManagerChatPage() {
             : prev
         );
       }
-      void fetchChatData();
+      void refreshMessagingNow(detail?.phone || manager.phone, true);
     };
     window.addEventListener("okclient-account-updated", onAccountUpdated);
     return () => {
-      clearInterval(interval);
       window.removeEventListener("okclient-account-updated", onAccountUpdated);
     };
-  }, [manager?.phone, fetchChatData]);
-
-  useEffect(() => {
-    if (!manager?.phone) return;
-    let cancelled = false;
-
-    const pollActivity = async () => {
-      try {
-        const res = await fetch(
-          `/api/messaging/activity?userPhone=${encodeURIComponent(
-            manager.phone
-          )}`
-        );
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as {
-          activities?: SharedLiveActivity[];
-        };
-        if (cancelled || !Array.isArray(data.activities)) return;
-        const prevList = prevActivitiesRef.current;
-        const endedAny = prevList.some(
-          (prev) =>
-            !data.activities!.some(
-              (curr) =>
-                phonesMatch(curr.fromPhone, prev.fromPhone) &&
-                curr.kind === prev.kind
-            )
-        );
-        prevActivitiesRef.current = data.activities;
-        setPeerActivities(data.activities);
-        if (endedAny) {
-          void fetchChatData();
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    void pollActivity();
-    const interval = setInterval(pollActivity, 650);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [manager?.phone, fetchChatData]);
+  }, [manager?.phone]);
 
   async function handleSaveManagerPhone(e: FormEvent) {
     e.preventDefault();
@@ -512,14 +502,25 @@ export default function ManagerChatPage() {
 
   const contacts = useMemo<ChatContact[]>(() => {
     if (!manager?.phone) return [];
-    const map = new Map<string, ChatContact>();
+    const list: ChatContact[] = [];
+    const byDigits = new Map<string, ChatContact>();
+    const bySuffix9 = new Map<string, ChatContact>();
 
-    function ensureContact(rawPhone: string, fallbackName: string) {
+    // Track honest fallback senderRole from incoming messages per peer phone
+    const incomingRoleByPhone = new Map<string, "manager" | "client">();
+    for (const msg of messages) {
+      if (phonesMatch(msg.fromPhone, manager.phone)) continue;
+      const d = msg.fromPhone.replace(/\D/g, "");
+      if (!d) continue;
+      incomingRoleByPhone.set(d, msg.senderRole);
+      if (d.length >= 9) incomingRoleByPhone.set(d.slice(-9), msg.senderRole);
+    }
+
+    function ensureContact(rawPhone: string, explicitClientName?: string) {
       const digits = rawPhone.replace(/\D/g, "");
       if (!digits || phonesMatch(rawPhone, manager!.phone)) return null;
-      const existing = Array.from(map.values()).find((c) =>
-        phonesMatch(c.phone, rawPhone)
-      );
+      const suffix9 = digits.length >= 9 ? digits.slice(-9) : digits;
+      const existing = byDigits.get(digits) ?? bySuffix9.get(suffix9);
       if (existing) return existing;
 
       const matchedAcc =
@@ -529,17 +530,41 @@ export default function ManagerChatPage() {
       const matchedAlias = aliases.find((al) =>
         phonesMatch(al.contactPhone, rawPhone)
       );
-      const defaultName = matchedAcc?.name || fallbackName || rawPhone;
+      const matchedClient = localClients.find(
+        (c) => c.phone && phonesMatch(c.phone, rawPhone)
+      );
+      const fallbackRole =
+        incomingRoleByPhone.get(digits) ?? incomingRoleByPhone.get(suffix9);
+
+      const identity = resolveChatContactIdentity({
+        phone: rawPhone,
+        aliasName: matchedAlias?.customName,
+        savedClientName: explicitClientName ?? matchedClient?.name,
+        account: matchedAcc,
+        fallbackRole,
+      });
+
       const item: ChatContact = {
         phone: rawPhone,
-        defaultName,
-        displayName: matchedAlias?.customName || defaultName,
-        registeredRole: matchedAcc?.role,
+        displayName: identity.displayName,
+        isSavedContact: identity.isSavedContact,
+        savedAlias: identity.savedAlias,
+        savedClientName: identity.savedClientName,
+        profileUsername: identity.profileUsername,
+        usernameLabel: identity.usernameLabel,
+        detailsUsernameLabel: identity.detailsUsernameLabel,
+        inlineAuthorLabel: identity.inlineAuthorLabel,
+        avatarSeed: identity.avatarSeed,
+        avatarFallback: identity.avatarFallback,
+        registeredRole: identity.role,
+        roleLabel: identity.roleLabel,
         avatarUrl: matchedAcc?.avatarUrl,
         lastSeenAt: matchedAcc?.lastSeenAt,
         messages: [],
       };
-      map.set(digits, item);
+      byDigits.set(digits, item);
+      bySuffix9.set(suffix9, item);
+      list.push(item);
       return item;
     }
 
@@ -548,22 +573,18 @@ export default function ManagerChatPage() {
     }
 
     if (activePhone) {
-      ensureContact(activePhone, activePhone);
+      ensureContact(activePhone);
     }
 
     for (const msg of messages) {
       const isMe = phonesMatch(msg.fromPhone, manager.phone);
       const peerPhone = isMe ? msg.toPhone : msg.fromPhone;
-      const contact = ensureContact(
-        peerPhone,
-        !isMe ? msg.senderName : peerPhone
-      );
+      const contact = ensureContact(peerPhone);
       if (contact) {
         contact.messages.push(msg);
       }
     }
 
-    const list = Array.from(map.values());
     list.sort((a, b) => {
       const aLast = a.messages[a.messages.length - 1]?.createdAt ?? "";
       const bLast = b.messages[b.messages.length - 1]?.createdAt ?? "";
@@ -578,7 +599,8 @@ export default function ManagerChatPage() {
     return contacts.filter(
       (c) =>
         c.displayName.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q)
+        c.phone.toLowerCase().includes(q) ||
+        (c.profileUsername ?? "").toLowerCase().includes(q)
     );
   }, [contacts, search]);
 
@@ -595,15 +617,91 @@ export default function ManagerChatPage() {
     return activeContact.messages.filter((m) => Boolean(m.pinned));
   }, [activeContact]);
 
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
   const selectedMessages = useMemo(() => {
-    if (!activeContact || selectedIds.length === 0) return [];
-    const set = new Set(selectedIds);
-    return activeContact.messages.filter((m) => set.has(m.id));
-  }, [activeContact, selectedIds]);
+    if (!activeContact || selectedIdSet.size === 0) return [];
+    return activeContact.messages.filter((m) => selectedIdSet.has(m.id));
+  }, [activeContact, selectedIdSet]);
+
+  const activeTotalCount = activeContact?.messages.length ?? 0;
+  const visibleMessages = useMemo(() => {
+    if (!activeContact) return [];
+    if (activeContact.messages.length <= visibleMsgLimit) {
+      return activeContact.messages;
+    }
+    return activeContact.messages.slice(-visibleMsgLimit);
+  }, [activeContact, visibleMsgLimit]);
+
+  const hasOlderMessages = activeTotalCount > visibleMessages.length;
+
+  const handleMessagesScroll = useCallback(() => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (el.scrollTop < 120 && activeTotalCount > visibleMsgLimit) {
+      pendingScrollRestoreRef.current = el.scrollHeight;
+      setVisibleMsgLimit((prev) =>
+        Math.min(activeTotalCount, prev + VISIBLE_MESSAGES_STEP)
+      );
+    }
+  }, [activeTotalCount, visibleMsgLimit]);
+
+  useLayoutEffect(() => {
+    if (pendingScrollRestoreRef.current === null) return;
+    const el = messagesScrollRef.current;
+    const prevHeight = pendingScrollRestoreRef.current;
+    pendingScrollRestoreRef.current = null;
+    if (el) {
+      el.scrollTop += el.scrollHeight - prevHeight;
+    }
+  }, [visibleMessages.length]);
+
+  const scrollMessagesToBottom = useCallback(
+    (behavior: ScrollBehavior = "smooth") => {
+      const el = messagesScrollRef.current;
+      if (!el) return;
+      el.scrollTo({ top: el.scrollHeight, behavior });
+      isNearBottomRef.current = true;
+    },
+    []
+  );
+
+  useMobileChatViewport({
+    enabled: Boolean(mobileShowChat && (!manager || manager.phone)),
+    containerRef: chatViewportRef,
+    scrollContainerRef: messagesScrollRef,
+    isNearBottomRef,
+  });
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeContact?.phone, activeContact?.messages.length]);
+    const nextPhone = activeContact?.phone ?? "";
+    const nextCount = activeContact?.messages.length ?? 0;
+    const switchedThread = nextPhone !== lastThreadPhoneRef.current;
+    if (switchedThread) {
+      lastThreadPhoneRef.current = nextPhone;
+      lastThreadCountRef.current = nextCount;
+      setVisibleMsgLimit(INITIAL_VISIBLE_MESSAGES);
+      scrollMessagesToBottom("auto");
+      return;
+    }
+    if (nextCount > lastThreadCountRef.current) {
+      const latest = activeContact?.messages[nextCount - 1];
+      const isOwnLatest = Boolean(
+        latest && manager?.phone && phonesMatch(latest.fromPhone, manager.phone)
+      );
+      if (isOwnLatest || isNearBottomRef.current) {
+        scrollMessagesToBottom("smooth");
+      }
+    }
+    lastThreadCountRef.current = nextCount;
+  }, [activeContact?.phone, activeContact?.messages.length, manager?.phone, scrollMessagesToBottom]);
+
+  useEffect(() => {
+    if (mobileShowChat) {
+      scrollMessagesToBottom("auto");
+    }
+  }, [mobileShowChat, scrollMessagesToBottom]);
 
   const activePeerActivity = activeContact
     ? peerActivities.find((a) =>
@@ -612,16 +710,16 @@ export default function ManagerChatPage() {
     : null;
 
   useEffect(() => {
-    if (activePeerActivity) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (activePeerActivity && isNearBottomRef.current) {
+      scrollMessagesToBottom("smooth");
     }
-  }, [activePeerActivity?.kind, activeContact?.phone]);
+  }, [activePeerActivity?.kind, activeContact?.phone, scrollMessagesToBottom]);
 
   const localActivityKind: LiveActivityKind | null =
     manager?.phone && activeContact?.phone
       ? isVoiceRecording
         ? "recording"
-        : draft.trim().length > 0 && !sending
+        : isTyping && !sending
           ? "typing"
           : null
       : null;
@@ -712,14 +810,7 @@ export default function ManagerChatPage() {
         document.visibilityState === "visible");
     if (!isVisible) return;
 
-    fetch("/api/messaging/read", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ownerPhone: manager.phone,
-        peerPhone: activeContact.phone,
-      }),
-    }).catch(() => {});
+    markConversationReadSmart(manager.phone, activeContact.phone);
   }, [
     manager?.phone,
     activeContact?.phone,
@@ -727,7 +818,11 @@ export default function ManagerChatPage() {
     mobileShowChat,
   ]);
 
-  function handleAddFiles(fileList: FileList) {
+  const handleOpenPostPicker = useCallback(() => {
+    setPostPickerOpen(true);
+  }, []);
+
+  const handleAddFiles = useCallback((fileList: FileList) => {
     setSendError(null);
     const added: PendingFile[] = Array.from(fileList).map((file, idx) => ({
       id: `pf-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
@@ -740,15 +835,15 @@ export default function ManagerChatPage() {
         : undefined,
     }));
     setPendingFiles((prev) => [...prev, ...added]);
-  }
+  }, []);
 
-  function removePendingFile(id: string) {
+  const removePendingFile = useCallback((id: string) => {
     setPendingFiles((prev) => {
       const target = prev.find((p) => p.id === id);
       if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((p) => p.id !== id);
     });
-  }
+  }, []);
 
   const uploadFiles = useCallback(async (files: File[]): Promise<SharedAttachment[]> => {
     const formData = new FormData();
@@ -768,69 +863,116 @@ export default function ManagerChatPage() {
     return uploadData.attachments ?? [];
   }, []);
 
-  const sendMessage = useCallback(async () => {
-    const text = draft.trim();
-    if (
-      sendingRef.current ||
-      (!text && pendingFiles.length === 0) ||
-      !manager?.phone ||
-      !activeContact
-    ) {
-      return;
-    }
+  const sendMessage = useCallback(
+    async (explicitText?: string): Promise<boolean> => {
+      const rawText =
+        explicitText !== undefined
+          ? explicitText
+          : textInputRef.current?.value ?? "";
+      const text = rawText.trim();
+      if (
+        sendingRef.current ||
+        (!text && pendingFiles.length === 0) ||
+        !manager?.phone ||
+        !activeContact
+      ) {
+        return false;
+      }
 
-    sendingRef.current = true;
-    setSending(true);
-    setSendError(null);
+      sendingRef.current = true;
+      setSending(true);
+      setSendError(null);
 
-    const filesToSend = [...pendingFiles];
-    const draftToSend = text;
+      const filesToSend = [...pendingFiles];
+      const draftToSend = text;
+      const replySnapshot = replyTarget;
+      const nowIso = new Date().toISOString();
+      const tempId =
+        filesToSend.length === 0
+          ? `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+          : null;
 
-    try {
-      const uploadedAttachments =
-        filesToSend.length > 0
-          ? await uploadFiles(filesToSend.map((f) => f.file))
-          : [];
-
-      const res = await fetch("/api/messaging/messages", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      if (tempId) {
+        addOptimisticMessage({
+          id: tempId,
           fromPhone: manager.phone,
           toPhone: activeContact.phone,
           senderRole: "manager",
           senderName: manager.name,
           text: draftToSend,
-          attachments: uploadedAttachments,
-          replyTo: replyTarget ?? undefined,
-        }),
-      });
+          replyTo: replySnapshot ?? undefined,
+          createdAt: nowIso,
+          timeLabel: formatNowTimeLabel(nowIso),
+          optimistic: true,
+        });
+        setReplyTarget(null);
+        void playMessageSentSound();
+        textInputRef.current?.focus({ preventScroll: true });
+      }
 
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as {
-          error?: string;
+      try {
+        const uploadedAttachments =
+          filesToSend.length > 0
+            ? await uploadFiles(filesToSend.map((f) => f.file))
+            : [];
+
+        const res = await fetch("/api/messaging/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fromPhone: manager.phone,
+            toPhone: activeContact.phone,
+            senderRole: "manager",
+            senderName: manager.name,
+            text: draftToSend,
+            attachments: uploadedAttachments,
+            replyTo: replySnapshot ?? undefined,
+          }),
+        });
+
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errBody.error || "Impossibile inviare il messaggio.");
+        }
+
+        const json = (await res.json().catch(() => ({}))) as {
+          message?: SharedMessage;
         };
-        throw new Error(errBody.error || "Impossibile inviare il messaggio.");
-      }
 
-      for (const f of filesToSend) {
-        if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+        for (const f of filesToSend) {
+          if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+        }
+        if (filesToSend.length > 0) {
+          setPendingFiles([]);
+          setReplyTarget(null);
+          void playMessageSentSound();
+        }
+        if (json.message) {
+          reconcileOptimisticMessage(tempId ?? json.message.id, json.message);
+        } else {
+          if (tempId) removeOptimisticMessage(tempId);
+          void fetchChatData();
+        }
+        textInputRef.current?.focus({ preventScroll: true });
+        return true;
+      } catch (err) {
+        if (tempId) {
+          removeOptimisticMessage(tempId);
+          setReplyTarget(replySnapshot);
+        }
+        setSendError(
+          err instanceof Error ? err.message : "Errore durante l'invio."
+        );
+        return false;
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
       }
-      setDraft("");
-      setPendingFiles([]);
-      setReplyTarget(null);
-      void playMessageSentSound();
-      await fetchChatData();
-      textInputRef.current?.focus();
-    } catch (err) {
-      setSendError(
-        err instanceof Error ? err.message : "Errore durante l'invio."
-      );
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
-    }
-  }, [draft, pendingFiles, manager, activeContact, replyTarget, uploadFiles, fetchChatData]);
+    },
+    [pendingFiles, manager, activeContact, replyTarget, uploadFiles, fetchChatData]
+  );
 
   const handleSendVoiceFile = useCallback(
     async (voiceFile: File) => {
@@ -857,9 +999,16 @@ export default function ManagerChatPage() {
         if (!res.ok) {
           throw new Error("Impossibile inviare il vocale.");
         }
+        const json = (await res.json().catch(() => ({}))) as {
+          message?: SharedMessage;
+        };
         setReplyTarget(null);
         void playMessageSentSound();
-        await fetchChatData();
+        if (json.message) {
+          reconcileOptimisticMessage(json.message.id, json.message);
+        } else {
+          void fetchChatData();
+        }
       } catch (err) {
         setSendError(
           err instanceof Error ? err.message : "Errore durante l'invio."
@@ -872,8 +1021,19 @@ export default function ManagerChatPage() {
     [manager, activeContact, replyTarget, uploadFiles, fetchChatData]
   );
 
+  const handlePostActionUpdated = useCallback(
+    (updatedMsg: SharedMessage, chatMessage?: SharedMessage) => {
+      applyEditedMessage(updatedMsg);
+      if (chatMessage) {
+        reconcileOptimisticMessage(chatMessage.id, chatMessage);
+      }
+      void fetchChatData();
+    },
+    [fetchChatData]
+  );
+
   const handleSendPostToChat = useCallback(
-    async (post: SocialPost) => {
+    async (post: SocialPost, approvalEnabled = true) => {
       if (sendingRef.current || !manager?.phone || !activeContact) return;
       sendingRef.current = true;
       setSending(true);
@@ -893,6 +1053,17 @@ export default function ManagerChatPage() {
             ]
           : [];
 
+        const postPreview: SharedPostPreview = {
+          ...toPostPreviewClient(post),
+          approval: {
+            enabled: approvalEnabled,
+            managerPhone: manager.phone,
+            clientPhone: activeContact.phone,
+            status: "pending",
+            comments: [],
+          },
+        };
+
         const res = await fetch("/api/messaging/messages", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -903,7 +1074,7 @@ export default function ManagerChatPage() {
             senderName: manager.name,
             text: shareText,
             attachments,
-            postPreview: toPostPreviewClient(post),
+            postPreview,
             replyTo: replyTarget ?? undefined,
           }),
         });
@@ -912,22 +1083,34 @@ export default function ManagerChatPage() {
           throw new Error("Impossibile inviare il post in chat.");
         }
 
-        await fetch(`/api/posts/${encodeURIComponent(post.id)}`, {
+        const json = (await res.json().catch(() => ({}))) as {
+          message?: SharedMessage;
+        };
+
+        void fetch(`/api/posts/${encodeURIComponent(post.id)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             status: "inviato",
+            approvalEnabled,
+            reviewStatus: approvalEnabled ? "pending" : null,
             addShare: {
               clientName: activeContact.displayName,
               clientPhone: activeContact.phone,
               sharedAt: new Date().toISOString(),
+              channel: "chat",
+              approvalEnabled,
             },
           }),
         }).catch(() => {});
 
         setReplyTarget(null);
         void playMessageSentSound();
-        await fetchChatData();
+        if (json.message) {
+          reconcileOptimisticMessage(json.message.id, json.message);
+        } else {
+          void fetchChatData();
+        }
       } catch (err) {
         setSendError(
           err instanceof Error ? err.message : "Errore durante l'invio del post."
@@ -983,28 +1166,32 @@ export default function ManagerChatPage() {
         return;
       }
       const activeEl = document.activeElement;
+      if (activeEl === textInputRef.current) {
+        // Handled by composer form onSubmit
+        return;
+      }
       if (
         activeEl &&
-        activeEl !== textInputRef.current &&
         (activeEl.tagName === "INPUT" ||
           activeEl.tagName === "TEXTAREA" ||
           activeEl.tagName === "BUTTON")
       ) {
         return;
       }
-      if (draft.trim() || pendingFiles.length > 0) {
+      if (isTyping || pendingFiles.length > 0) {
         e.preventDefault();
-        void sendMessage();
+        textInputRef.current?.form?.requestSubmit();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeContact,
-    draft,
+    isTyping,
     pendingFiles.length,
     editingAlias,
     newChatOpen,
+    postPickerOpen,
     editingMessage,
     infoMessage,
     deleteTargetMessages,
@@ -1012,7 +1199,6 @@ export default function ManagerChatPage() {
     selectionMode,
     replyTarget,
     lightboxImage,
-    sendMessage,
   ]);
 
   function showActionToast(msg: string) {
@@ -1033,100 +1219,109 @@ export default function ManagerChatPage() {
     return cursor?.lastReadAt;
   }
 
-  function toggleSelectMessage(messageId: string) {
+  const toggleSelectMessage = useCallback((messageId: string) => {
     setSelectedIds((prev) =>
       prev.includes(messageId)
         ? prev.filter((id) => id !== messageId)
         : [...prev, messageId]
     );
-  }
+  }, []);
 
-  function clearLongPressTimer() {
+  const clearLongPressTimer = useCallback(() => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
     longPressOriginRef.current = null;
-  }
+  }, []);
 
-  function startReplyToMessage(msg: SharedMessage) {
-    const isMe = Boolean(manager?.phone && phonesMatch(msg.fromPhone, manager.phone));
+  const activeContactNameRef = useRef("");
+  activeContactNameRef.current = activeContact?.inlineAuthorLabel || "";
+  const managerPhoneRef = useRef("");
+  managerPhoneRef.current = manager?.phone || "";
+
+  const startReplyToMessage = useCallback((msg: SharedMessage) => {
+    const myPhone = managerPhoneRef.current;
+    const isMe = Boolean(myPhone && phonesMatch(msg.fromPhone, myPhone));
     setReplyTarget({
       messageId: msg.id,
-      senderName: isMe ? "Tu" : activeContact?.displayName || msg.senderName,
+      senderName: isMe ? "Tu" : activeContactNameRef.current || msg.fromPhone,
       fromPhone: msg.fromPhone,
       preview: getActionableMessagePreview(msg),
     });
-    setTimeout(() => textInputRef.current?.focus(), 0);
-  }
+    setTimeout(() => textInputRef.current?.focus({ preventScroll: true }), 0);
+  }, []);
 
-  function handleMessagePointerDown(
-    e: ReactPointerEvent<HTMLDivElement>,
-    msg: SharedMessage
-  ) {
-    if (selectionMode || e.button === 2) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest("a, button, input, textarea, [role='slider']")) {
-      return;
-    }
-    clearLongPressTimer();
-    longPressTriggeredRef.current = false;
-    longPressOriginRef.current = { x: e.clientX, y: e.clientY };
-    swipeStateRef.current = {
-      msg,
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      active: false,
-      triggered: false,
-    };
-    const x = e.clientX;
-    const y = e.clientY;
-    longPressTimerRef.current = setTimeout(() => {
-      longPressTriggeredRef.current = true;
-      swipeStateRef.current = null;
-      setSwipingMsg(null);
-      setContextMenu({ msg, x, y });
-    }, 450);
-  }
-
-  function handleMessagePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (longPressOriginRef.current) {
-      const dxAbs = Math.abs(e.clientX - longPressOriginRef.current.x);
-      const dyAbs = Math.abs(e.clientY - longPressOriginRef.current.y);
-      if (dxAbs > 8 || dyAbs > 8) {
-        clearLongPressTimer();
+  const handleMessagePointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>, msg: SharedMessage) => {
+      if (selectionModeRef.current || e.button === 2) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("a, button, input, textarea, [role='slider']")) {
+        return;
       }
-    }
-
-    const swipe = swipeStateRef.current;
-    if (!swipe || swipe.pointerId !== e.pointerId) return;
-    const dx = e.clientX - swipe.startX;
-    const dy = e.clientY - swipe.startY;
-
-    if (!swipe.active) {
-      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+      clearLongPressTimer();
+      longPressTriggeredRef.current = false;
+      longPressOriginRef.current = { x: e.clientX, y: e.clientY };
+      swipeStateRef.current = {
+        msg,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        triggered: false,
+      };
+      const x = e.clientX;
+      const y = e.clientY;
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTriggeredRef.current = true;
         swipeStateRef.current = null;
-        return;
-      }
-      if (dx > 12 && dx > Math.abs(dy)) {
-        swipe.active = true;
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // ignore
+        setSwipingMsg(null);
+        setContextMenu({ msg, x, y });
+      }, 450);
+    },
+    [clearLongPressTimer]
+  );
+
+  const handleMessagePointerMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (longPressOriginRef.current) {
+        const dxAbs = Math.abs(e.clientX - longPressOriginRef.current.x);
+        const dyAbs = Math.abs(e.clientY - longPressOriginRef.current.y);
+        if (dxAbs > 8 || dyAbs > 8) {
+          clearLongPressTimer();
         }
-      } else {
-        return;
       }
-    }
 
-    const offsetX = Math.min(76, Math.max(0, dx * 0.85));
-    swipe.triggered = offsetX >= 48;
-    setSwipingMsg({ id: swipe.msg.id, offsetX });
-  }
+      const swipe = swipeStateRef.current;
+      if (!swipe || swipe.pointerId !== e.pointerId) return;
+      const dx = e.clientX - swipe.startX;
+      const dy = e.clientY - swipe.startY;
 
-  function handleMessagePointerEnd() {
+      if (!swipe.active) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+          swipeStateRef.current = null;
+          return;
+        }
+        if (dx > 12 && dx > Math.abs(dy)) {
+          swipe.active = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        } else {
+          return;
+        }
+      }
+
+      const offsetX = Math.min(76, Math.max(0, dx * 0.85));
+      swipe.triggered = offsetX >= 48;
+      setSwipingMsg({ id: swipe.msg.id, offsetX });
+    },
+    [clearLongPressTimer]
+  );
+
+  const handleMessagePointerEnd = useCallback(() => {
     clearLongPressTimer();
     const swipe = swipeStateRef.current;
     if (swipe) {
@@ -1136,16 +1331,16 @@ export default function ManagerChatPage() {
       swipeStateRef.current = null;
       setSwipingMsg(null);
     }
-  }
+  }, [clearLongPressTimer, startReplyToMessage]);
 
-  function handleMessageContextMenu(
-    e: ReactMouseEvent<HTMLDivElement>,
-    msg: SharedMessage
-  ) {
-    e.preventDefault();
-    clearLongPressTimer();
-    setContextMenu({ msg, x: e.clientX, y: e.clientY });
-  }
+  const handleMessageContextMenu = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>, msg: SharedMessage) => {
+      e.preventDefault();
+      clearLongPressTimer();
+      setContextMenu({ msg, x: e.clientX, y: e.clientY });
+    },
+    [clearLongPressTimer]
+  );
 
   function handleCopyTexts(list: SharedMessage[]) {
     const combined = list
@@ -1162,13 +1357,13 @@ export default function ManagerChatPage() {
   async function handlePinMessages(ids: string[], pinned: boolean) {
     if (!manager?.phone || ids.length === 0) return;
     const nowIso = new Date().toISOString();
-    const idSet = new Set(ids);
-    setMessages((prev) =>
-      prev.map((m) =>
-        idSet.has(m.id)
-          ? { ...m, pinned, pinnedAt: pinned ? nowIso : undefined }
-          : m
-      )
+    applyPinnedMessages(ids, pinned, nowIso);
+    showActionToast(
+      pinned
+        ? ids.length > 1
+          ? "Messaggi fissati"
+          : "Messaggio fissato"
+        : "Fissaggio rimosso"
     );
     await fetch("/api/messaging/messages", {
       method: "PATCH",
@@ -1180,14 +1375,6 @@ export default function ManagerChatPage() {
         pinned,
       }),
     }).catch(() => {});
-    await fetchChatData();
-    showActionToast(
-      pinned
-        ? ids.length > 1
-          ? "Messaggi fissati"
-          : "Messaggio fissato"
-        : "Fissaggio rimosso"
-    );
   }
 
   async function handleSaveEditedMessage(messageId: string, newText: string) {
@@ -1205,8 +1392,13 @@ export default function ManagerChatPage() {
         }),
       });
       if (res.ok) {
+        const json = (await res.json().catch(() => ({}))) as {
+          message?: SharedMessage;
+        };
+        if (json.message) {
+          applyEditedMessage(json.message);
+        }
         setEditingMessage(null);
-        await fetchChatData();
         showActionToast("Messaggio modificato");
       }
     } finally {
@@ -1221,21 +1413,10 @@ export default function ManagerChatPage() {
     if (!manager?.phone || ids.length === 0) return;
     setDeletingMessages(true);
     try {
-      const idSet = new Set(ids);
-      setMessages((prev) => prev.filter((m) => !idSet.has(m.id)));
+      applyDeletedMessages(ids);
       setSelectedIds([]);
       setSelectionMode(false);
       setDeleteTargetMessages(null);
-      await fetch("/api/messaging/messages", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userPhone: manager.phone,
-          messageIds: ids,
-          scope,
-        }),
-      }).catch(() => {});
-      await fetchChatData();
       showActionToast(
         scope === "everyone"
           ? ids.length > 1
@@ -1245,45 +1426,74 @@ export default function ManagerChatPage() {
             ? "Messaggi eliminati per te"
             : "Messaggio eliminato per te"
       );
+      await fetch("/api/messaging/messages", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userPhone: manager.phone,
+          messageIds: ids,
+          scope,
+        }),
+      }).catch(() => {});
     } finally {
       setDeletingMessages(false);
     }
   }
 
-  function handleJumpToMessage(messageId: string) {
+  const activeContactMessagesRef = useRef<SharedMessage[]>([]);
+  activeContactMessagesRef.current = activeContact?.messages ?? [];
+
+  const handleJumpToMessage = useCallback((messageId: string) => {
+    const scrollToTarget = () => {
+      const container = messagesScrollRef.current;
+      const el = document.getElementById(`chat-msg-${messageId}`);
+      if (container && el) {
+        const containerRect = container.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const targetTop =
+          container.scrollTop +
+          (elRect.top - containerRect.top) -
+          container.clientHeight / 2 +
+          elRect.height / 2;
+        container.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior: "smooth",
+        });
+      } else if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      setHighlightedMsgId(messageId);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightedMsgId(null);
+      }, 1800);
+    };
+
     const el = document.getElementById(`chat-msg-${messageId}`);
     if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      scrollToTarget();
+      return;
     }
-    setHighlightedMsgId(messageId);
-    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = setTimeout(() => {
-      setHighlightedMsgId(null);
-    }, 1800);
-  }
+
+    const allMsgs = activeContactMessagesRef.current;
+    const idx = allMsgs.findIndex((m) => m.id === messageId);
+    if (idx >= 0) {
+      setVisibleMsgLimit(allMsgs.length - idx + 10);
+      requestAnimationFrame(() => requestAnimationFrame(scrollToTarget));
+    }
+  }, []);
 
   async function handleDeleteChat() {
     if (!manager?.phone || !activeContact) return;
     setEditingAlias(false);
     const targetPhone = activeContact.phone;
-    setMessages((prev) =>
-      prev.filter(
-        (m) =>
-          !(
-            (phonesMatch(m.fromPhone, manager.phone) &&
-              phonesMatch(m.toPhone, targetPhone)) ||
-            (phonesMatch(m.fromPhone, targetPhone) &&
-              phonesMatch(m.toPhone, manager.phone))
-          )
-      )
-    );
+    applyDeletedThread(targetPhone);
     await fetch(
       `/api/messaging/messages?userPhone=${encodeURIComponent(
         manager.phone
       )}&peerPhone=${encodeURIComponent(targetPhone)}`,
       { method: "DELETE" }
     ).catch(() => {});
-    await fetchChatData();
   }
 
   async function handleDeleteContact() {
@@ -1308,6 +1518,7 @@ export default function ManagerChatPage() {
             !matchingIds.has(c.id) &&
             !(c.phone && phonesMatch(c.phone, targetPhone))
         );
+        setCachedClients(next);
         try {
           const raw = localStorage.getItem("okclient_mock_db_clients");
           if (raw) {
@@ -1332,20 +1543,8 @@ export default function ManagerChatPage() {
       });
     }
 
-    setMessages((prev) =>
-      prev.filter(
-        (m) =>
-          !(
-            (phonesMatch(m.fromPhone, manager.phone) &&
-              phonesMatch(m.toPhone, targetPhone)) ||
-            (phonesMatch(m.fromPhone, targetPhone) &&
-              phonesMatch(m.toPhone, manager.phone))
-          )
-      )
-    );
-    setAliases((prev) =>
-      prev.filter((a) => !phonesMatch(a.contactPhone, targetPhone))
-    );
+    applyDeletedThread(targetPhone);
+    applyAliasChange(manager.phone, targetPhone, null);
     setActivePhone("");
     setMobileShowChat(false);
     setSelectionMode(false);
@@ -1366,24 +1565,33 @@ export default function ManagerChatPage() {
         { method: "DELETE" }
       ).catch(() => {}),
     ]);
-    await fetchChatData();
     showActionToast("Contatto eliminato");
   }
 
   async function handleSaveAlias(e: FormEvent) {
     e.preventDefault();
     if (!manager?.phone || !activeContact || !aliasInput.trim()) return;
-    await fetch("/api/messaging/aliases", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ownerPhone: manager.phone,
-        contactPhone: activeContact.phone,
-        customName: aliasInput.trim(),
-      }),
-    });
+    const ownerPhone = manager.phone;
+    const contactPhone = activeContact.phone;
+    const nextName = aliasInput.trim();
+    applyAliasChange(ownerPhone, contactPhone, nextName);
     setEditingAlias(false);
-    await fetchChatData();
+    try {
+      const res = await fetch("/api/messaging/aliases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ownerPhone,
+          contactPhone,
+          customName: nextName,
+        }),
+      });
+      if (res.ok) {
+        applyAliasChange(ownerPhone, contactPhone, nextName);
+      }
+    } catch {
+      // ignore
+    }
   }
 
   async function handleCreateClientAndChat(e: FormEvent) {
@@ -1430,7 +1638,11 @@ export default function ManagerChatPage() {
         phone: String(data.phone ?? newClientPhone.trim()),
       };
 
-      setLocalClients((prev) => [createdClient, ...prev]);
+      setLocalClients((prev) => {
+        const next = [createdClient, ...prev];
+        setCachedClients(next);
+        return next;
+      });
       setActivePhone(createdClient.phone);
       setMobileShowChat(true);
       setSelectionMode(false);
@@ -1452,8 +1664,8 @@ export default function ManagerChatPage() {
   if (manager && !manager.phone) {
     return (
       <DashboardShell>
-        <div className="mx-auto flex min-h-[75vh] w-full max-w-md items-center justify-center">
-          <GlassCard intensity="medium" className="w-full p-8 space-y-5 text-center">
+        <div className="mx-auto flex min-h-[calc(100dvh-11rem)] md:min-h-[75vh] w-full max-w-md items-center justify-center">
+          <GlassCard intensity="medium" className="w-full p-5 md:p-8 space-y-5 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-white/60 bg-white/16 text-white">
               <Phone className="h-6 w-6" />
             </div>
@@ -1512,19 +1724,30 @@ export default function ManagerChatPage() {
         setMobileShowChat(true);
       }}
     >
-      <div className="mx-auto w-full max-w-[1440px] -mt-2 sm:-mt-3 lg:-mt-4">
+      <div
+        ref={chatViewportRef}
+        className={
+          mobileShowChat
+            ? "max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-30 max-md:h-[100dvh] max-md:p-2 mx-auto w-full max-w-[1440px] mt-0 md:-mt-3 lg:-mt-4"
+            : "mx-auto w-full max-w-[1440px] mt-0 md:-mt-3 lg:-mt-4"
+        }
+      >
         <GlassCard
           intensity="medium"
-          className="flex h-[calc(100vh-8.5rem)] min-h-[520px] overflow-hidden"
+          className={`flex ${
+            mobileShowChat
+              ? "max-md:h-full max-md:min-h-0 max-md:transition-none"
+              : "h-[calc(100dvh-10rem)] min-h-[380px]"
+          } md:h-[calc(100vh-8.5rem)] md:min-h-[520px] max-md:rounded-2xl overflow-hidden`}
         >
           {/* Left Panel: All Chats */}
           <aside
-            className={`w-full md:w-80 lg:w-96 shrink-0 flex flex-col border-r border-white/35 ${
+            className={`w-full md:w-80 lg:w-96 shrink-0 flex flex-col border-r-0 md:border-r border-white/35 ${
               mobileShowChat ? "hidden md:flex" : "flex"
             }`}
           >
-            <div className="flex h-[68px] shrink-0 items-center gap-2.5 border-b border-white/25 px-3.5">
-              <div className="relative flex-1">
+            <div className="flex h-auto py-2.5 px-3 md:h-[68px] md:py-0 md:px-3.5 shrink-0 items-center gap-2.5 border-b border-white/25">
+              <div className="relative flex-1 min-w-0">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70" />
                 <input
                   type="text"
@@ -1577,22 +1800,30 @@ export default function ManagerChatPage() {
                       setContextMenu(null);
                       setReplyTarget(null);
                     }}
-                    className={`flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                    className={`flex w-full items-center gap-3 px-3 py-3 md:gap-3.5 md:px-4 md:py-3.5 text-left transition-colors cursor-pointer ${
                       isSelected ? "bg-white/[0.11]" : "hover:bg-white/[0.06]"
                     }`}
                   >
                     <ProfileAvatar
-                      name={contact.displayName}
+                      name={contact.avatarSeed}
                       avatarUrl={contact.avatarUrl}
                       size="lg"
                       online={presence.online}
-                      fallback="C"
+                      fallback={contact.avatarFallback}
+                      cacheScope={manager?.id}
                       previewable
                     />
 
-                    <div className="min-w-0 flex-1">
+                    <div
+                      className="min-w-0 flex-1"
+                      data-chat-list-contact-phone={contact.phone}
+                      data-chat-list-contact-saved={contact.isSavedContact ? "true" : "false"}
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-semibold text-white">
+                        <p
+                          data-contact-primary-label="true"
+                          className="truncate text-sm font-semibold text-white"
+                        >
                           {contact.displayName}
                         </p>
                         {lastMsg && (
@@ -1601,6 +1832,39 @@ export default function ManagerChatPage() {
                           </span>
                         )}
                       </div>
+
+                      {!contact.isSavedContact && (
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <p
+                            data-contact-username="true"
+                            className="truncate text-[11px] font-medium text-sky-100/90"
+                          >
+                            {contact.usernameLabel ?? "Username non disponibile"}
+                          </p>
+                          {contact.registeredRole === "manager" ? (
+                            <span
+                              data-contact-role="manager"
+                              className="shrink-0 rounded-full border border-sky-200/55 bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100"
+                            >
+                              Manager
+                            </span>
+                          ) : contact.registeredRole === "client" ? (
+                            <span
+                              data-contact-role="client"
+                              className="shrink-0 rounded-full border border-emerald-200/55 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100"
+                            >
+                              Cliente
+                            </span>
+                          ) : (
+                            <span
+                              data-contact-role="unregistered"
+                              className="shrink-0 rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/75"
+                            >
+                              Non registrato
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       <div className="mt-0.5 flex items-center justify-between gap-2">
                         <p className="truncate text-xs text-white/75">
@@ -1624,23 +1888,35 @@ export default function ManagerChatPage() {
                                     }`
                                 : "")
                             }`
-                          ) : (
+                          ) : contact.isSavedContact ? (
                             contact.phone
+                          ) : (
+                            "Nessun messaggio"
                           )}
                         </p>
-                        {contact.registeredRole === "manager" ? (
-                          <span className="shrink-0 rounded-full border border-sky-200/55 bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
-                            Manager
-                          </span>
-                        ) : contact.registeredRole === "client" ? (
-                          <span className="shrink-0 rounded-full border border-emerald-200/55 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100">
-                            Cliente
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/75">
-                            Non registrato
-                          </span>
-                        )}
+                        {contact.isSavedContact &&
+                          (contact.registeredRole === "manager" ? (
+                            <span
+                              data-contact-role="manager"
+                              className="shrink-0 rounded-full border border-sky-200/55 bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100"
+                            >
+                              Manager
+                            </span>
+                          ) : contact.registeredRole === "client" ? (
+                            <span
+                              data-contact-role="client"
+                              className="shrink-0 rounded-full border border-emerald-200/55 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100"
+                            >
+                              Cliente
+                            </span>
+                          ) : (
+                            <span
+                              data-contact-role="unregistered"
+                              className="shrink-0 rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/75"
+                            >
+                              Non registrato
+                            </span>
+                          ))}
                       </div>
                     </div>
                   </button>
@@ -1657,52 +1933,82 @@ export default function ManagerChatPage() {
 
           {/* Right Panel: Active Chat + Composer Bar */}
           <section
-            className={`flex-1 flex flex-col min-w-0 ${
+            className={`flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden ${
               mobileShowChat ? "flex" : "hidden md:flex"
             }`}
           >
             {activeContact ? (
               <>
-                <div className="relative z-20 flex h-[68px] shrink-0 items-center justify-between gap-3 border-b border-white/25 bg-white/10 px-4">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="relative z-20 flex h-auto min-h-[58px] py-2 px-2.5 gap-2 md:h-[68px] md:py-0 md:px-4 md:gap-3 shrink-0 items-center justify-between border-b border-white/25 bg-white/10">
+                  <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => setMobileShowChat(false)}
-                      className="md:hidden rounded-full border border-white/50 bg-white/16 p-2 text-white hover:bg-white/28"
+                      className="md:hidden shrink-0 flex h-9 w-9 items-center justify-center rounded-full border border-white/50 bg-white/16 text-white hover:bg-white/28"
                       aria-label="Torna alle chat"
                     >
                       <ArrowLeft className="h-4 w-4" />
                     </button>
 
                     <ProfileAvatar
-                      name={activeContact.displayName}
+                      name={activeContact.avatarSeed}
                       avatarUrl={activeContact.avatarUrl}
                       size="md"
                       online={Boolean(activePresence?.online)}
-                      fallback="C"
+                      fallback={activeContact.avatarFallback}
+                      cacheScope={manager?.id}
                       previewable
                     />
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <h2 className="truncate text-sm font-semibold text-white">
+                    <div
+                      className="min-w-0 flex-1"
+                      data-chat-header-identity="true"
+                      data-chat-header-saved={activeContact.isSavedContact ? "true" : "false"}
+                    >
+                      <div className="flex items-center gap-1.5 md:gap-2 min-w-0">
+                        <h2
+                          data-chat-header-title="true"
+                          className="truncate text-sm font-semibold text-white"
+                        >
                           {activeContact.displayName}
                         </h2>
                         {activeContact.registeredRole === "manager" ? (
-                          <span className="shrink-0 rounded-full border border-sky-200/55 bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
+                          <span
+                            data-chat-header-role="manager"
+                            className="shrink-0 rounded-full border border-sky-200/55 bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100"
+                          >
                             Manager
                           </span>
                         ) : activeContact.registeredRole === "client" ? (
-                          <span className="shrink-0 rounded-full border border-emerald-200/55 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100">
+                          <span
+                            data-chat-header-role="client"
+                            className="shrink-0 rounded-full border border-emerald-200/55 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-100"
+                          >
                             Cliente
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/75">
+                          <span
+                            data-chat-header-role="unregistered"
+                            className="shrink-0 rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/75"
+                          >
                             Non registrato
                           </span>
                         )}
                       </div>
                       <p className="flex items-center gap-1.5 truncate text-xs text-white/80">
+                        {!activeContact.isSavedContact && (
+                          <>
+                            <span
+                              data-chat-header-username="true"
+                              className="shrink-0 font-medium text-sky-100/95"
+                            >
+                              {activeContact.usernameLabel ?? "Username non disponibile"}
+                            </span>
+                            <span aria-hidden="true" className="opacity-60">
+                              •
+                            </span>
+                          </>
+                        )}
                         {activePeerActivity ? (
                           <>
                             <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
@@ -1726,7 +2032,7 @@ export default function ManagerChatPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                     {!activeContact.registeredRole && activeContact.phone && (
                       <a
                         href={buildWhatsAppInviteUrl(
@@ -1736,7 +2042,7 @@ export default function ManagerChatPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        <GlassButton variant="success" size="sm">
+                        <GlassButton variant="success" size="sm" className="max-md:px-2.5 max-md:py-1.5 max-md:text-[11px]">
                           <Send className="h-3.5 w-3.5" />
                           <span>Invita</span>
                         </GlassButton>
@@ -1745,90 +2051,167 @@ export default function ManagerChatPage() {
 
                     <div className="relative shrink-0">
                       <button
+                        ref={contactEditBtnRef}
                         type="button"
                         onClick={() => {
-                          setAliasInput(activeContact.displayName);
+                          setAliasInput(
+                            activeContact.isSavedContact
+                              ? activeContact.displayName
+                              : ""
+                          );
+                          if (!editingAlias && contactEditBtnRef.current) {
+                            const rect =
+                              contactEditBtnRef.current.getBoundingClientRect();
+                            setContactPopoverPos({
+                              top: Math.max(8, Math.round(rect.bottom + 8)),
+                              right: Math.max(
+                                12,
+                                Math.round(window.innerWidth - rect.right)
+                              ),
+                            });
+                          }
                           setEditingAlias((prev) => !prev);
                         }}
-                        title="Modifica nome o elimina chat"
+                        title="Dettagli contatto, salva nome o elimina chat"
                         aria-label="Modifica nome o elimina chat"
                         aria-expanded={editingAlias}
+                        data-contact-details-btn="true"
                         className="flex h-9 w-9 items-center justify-center rounded-full border border-white/55 bg-white/16 text-white hover:bg-white/28 transition-colors cursor-pointer"
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
 
-                    {editingAlias && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-20"
-                          onClick={() => setEditingAlias(false)}
-                          aria-hidden="true"
-                        />
-                        <div className="absolute right-0 top-full z-30 mt-2 w-72 max-w-[calc(100vw-3rem)] rounded-2xl border border-white/60 bg-white/18 p-4 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_18px_42px_-12px_rgba(15,23,42,0.38),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-3">
-                          <div className="flex items-center justify-between border-b border-white/25 pb-2">
-                            <span className="text-xs font-semibold uppercase tracking-wider text-white/90">
-                              Gestisci chat
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setEditingAlias(false)}
-                              className="text-white/75 hover:text-white cursor-pointer"
-                              aria-label="Chiudi"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
+                    {editingAlias &&
+                      typeof document !== "undefined" &&
+                      createPortal(
+                        <>
+                          <div
+                            data-contact-edit-blur-backdrop="true"
+                            style={{
+                              backdropFilter: "blur(1.8px)",
+                              WebkitBackdropFilter: "blur(1.8px)",
+                            }}
+                            className="fixed inset-0 z-[80] bg-slate-950/[0.06] transition-opacity duration-200"
+                            onClick={() => setEditingAlias(false)}
+                            aria-hidden="true"
+                          />
+                          <div
+                            data-contact-details-popover="true"
+                            style={
+                              contactPopoverPos
+                                ? {
+                                    top: `${contactPopoverPos.top}px`,
+                                    right: `${contactPopoverPos.right}px`,
+                                  }
+                                : { top: "76px", right: "16px" }
+                            }
+                            className="fixed z-[85] max-h-[calc(100dvh-5.5rem)] overflow-y-auto w-[min(18rem,calc(100vw-1.5rem))] md:w-72 md:max-w-[calc(100vw-3rem)] rounded-2xl border border-white/65 bg-white/20 p-4 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.82] shadow-[0_20px_48px_-12px_rgba(15,23,42,0.44),inset_0_1px_1px_rgba(255,255,255,0.84)] space-y-3"
+                          >
+                            <div className="flex items-center justify-between border-b border-white/25 pb-2">
+                              <span className="text-xs font-semibold uppercase tracking-wider text-white/90">
+                                Dettagli contatto
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setEditingAlias(false)}
+                                className="text-white/75 hover:text-white cursor-pointer"
+                                aria-label="Chiudi"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
 
-                          <form onSubmit={handleSaveAlias} className="space-y-2">
-                            <label className="block text-[11px] font-medium text-white/85">
-                              Nome contatto
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              autoFocus
-                              value={aliasInput}
-                              onChange={(e) => setAliasInput(e.target.value)}
-                              placeholder="Nome contatto"
-                              className="w-full rounded-xl border border-white/55 bg-white/16 px-3 py-1.5 text-xs text-white placeholder:text-white/65 focus:outline-none focus:ring-2 focus:ring-white/60"
-                            />
-                            <button
-                              type="submit"
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/60 bg-white/24 py-1.5 text-xs font-semibold text-white hover:bg-white/34 transition-colors cursor-pointer"
+                            <div
+                              data-contact-details-summary="true"
+                              className="rounded-xl border border-white/30 bg-white/10 p-2.5 space-y-1.5 text-xs"
                             >
-                              <Check className="h-3.5 w-3.5" />
-                              <span>Salva nome</span>
-                            </button>
-                          </form>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-white/70">Telefono</span>
+                                <span
+                                  data-details-phone="true"
+                                  className="font-semibold text-white truncate"
+                                >
+                                  {activeContact.phone}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-white/70">Username</span>
+                                <span
+                                  data-details-username="true"
+                                  className="font-medium text-sky-100 truncate"
+                                >
+                                  {activeContact.detailsUsernameLabel}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-white/70">Ruolo</span>
+                                <span
+                                  data-details-role="true"
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                    activeContact.registeredRole === "manager"
+                                      ? "border-sky-200/55 bg-sky-400/20 text-sky-100"
+                                      : activeContact.registeredRole === "client"
+                                        ? "border-emerald-200/55 bg-emerald-400/20 text-emerald-100"
+                                        : "border-white/35 bg-white/10 text-white/75"
+                                  }`}
+                                >
+                                  {activeContact.roleLabel}
+                                </span>
+                              </div>
+                            </div>
 
-                          <div className="border-t border-white/25 pt-2.5 space-y-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteChat()}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200/45 bg-rose-400/20 py-1.5 text-xs font-semibold text-white hover:bg-rose-400/35 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Elimina chat</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteContact()}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200/45 bg-rose-500/25 py-1.5 text-xs font-semibold text-white hover:bg-rose-500/40 transition-colors cursor-pointer"
-                            >
-                              <UserX className="h-3.5 w-3.5" />
-                              <span>Elimina contatto</span>
-                            </button>
+                            <form onSubmit={handleSaveAlias} className="space-y-2">
+                              <label className="block text-[11px] font-medium text-white/85">
+                                {activeContact.isSavedContact
+                                  ? "Nome contatto salvato"
+                                  : "Salva contatto con un nome (alias)"}
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                autoFocus
+                                value={aliasInput}
+                                onChange={(e) => setAliasInput(e.target.value)}
+                                placeholder="Es. Nome cliente"
+                                className="w-full rounded-xl border border-white/55 bg-white/16 px-3 py-1.5 text-xs text-white placeholder:text-white/65 focus:outline-none focus:ring-2 focus:ring-white/60"
+                              />
+                              <button
+                                type="submit"
+                                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/60 bg-white/24 py-1.5 text-xs font-semibold text-white hover:bg-white/34 transition-colors cursor-pointer"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Salva nome</span>
+                              </button>
+                            </form>
+
+                            <div className="border-t border-white/25 pt-2.5 space-y-2">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteChat()}
+                                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200/45 bg-rose-400/20 py-1.5 text-xs font-semibold text-white hover:bg-rose-400/35 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Elimina chat</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteContact()}
+                                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200/45 bg-rose-500/25 py-1.5 text-xs font-semibold text-white hover:bg-rose-500/40 transition-colors cursor-pointer"
+                              >
+                                <UserX className="h-3.5 w-3.5" />
+                                <span>Elimina contatto</span>
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      </>
-                    )}
+                        </>,
+                        document.body
+                      )}
                     </div>
                   </div>
                 </div>
 
                 {!activeContact.registeredRole && activeContact.phone && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/20 bg-amber-400/15 px-4 py-2 text-xs text-white">
+                  <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-white/20 bg-amber-400/15 px-4 py-2 text-xs text-white">
                     <span>
                       Questo contatto non ha ancora un profilo OkClient Chat.
                     </span>
@@ -1853,7 +2236,11 @@ export default function ManagerChatPage() {
                   onUnpin={(id) => void handlePinMessages([id], false)}
                 />
 
-                <div className="liquid-glass-scroll flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
+                <div
+                  ref={messagesScrollRef}
+                  onScroll={handleMessagesScroll}
+                  className="liquid-glass-scroll flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3 md:p-6 space-y-2.5 md:space-y-3"
+                >
                   {activeContact.messages.length === 0 && !activePeerActivity ? (
                     <div className="flex h-full flex-col items-center justify-center text-center gap-2 text-white/75">
                       <MessageCircle className="h-8 w-8 text-white/60" />
@@ -1863,17 +2250,31 @@ export default function ManagerChatPage() {
                     </div>
                   ) : (
                     <>
-                    {activeContact.messages.map((msg) => {
+                    {hasOlderMessages && (
+                      <div className="flex justify-center pb-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = messagesScrollRef.current;
+                            if (el) pendingScrollRestoreRef.current = el.scrollHeight;
+                            setVisibleMsgLimit((prev) =>
+                              Math.min(activeTotalCount, prev + VISIBLE_MESSAGES_STEP)
+                            );
+                          }}
+                          className="rounded-full border border-white/40 bg-white/12 px-3 py-1 text-[11px] font-medium text-white/85 hover:bg-white/22 transition-colors cursor-pointer"
+                        >
+                          Carica messaggi precedenti ({activeTotalCount - visibleMessages.length})
+                        </button>
+                      </div>
+                    )}
+                    {visibleMessages.map((msg) => {
                       const isMe =
                         !!manager?.phone &&
                         phonesMatch(msg.fromPhone, manager.phone);
-                      const atts = getMessageAttachments(msg);
-                      const authorName = isMe ? "Tu" : activeContact.displayName;
-                      const isVoiceOnly =
-                        !msg.text &&
-                        atts.length > 0 &&
-                        atts.every((att) => att.mimeType.startsWith("audio/"));
-                      const isSelected = selectedIds.includes(msg.id);
+                      const authorName = isMe
+                        ? "Tu"
+                        : activeContact.inlineAuthorLabel;
+                      const isSelected = selectedIdSet.has(msg.id);
                       const isHighlighted =
                         contextMenu?.msg.id === msg.id ||
                         highlightedMsgId === msg.id ||
@@ -1881,213 +2282,35 @@ export default function ManagerChatPage() {
                       const readAt = isMe ? resolveMessageReadAt(msg) : undefined;
                       const swipeOffset =
                         swipingMsg?.id === msg.id ? swipingMsg.offsetX : 0;
-                      const swipeReady = swipeOffset >= 48;
 
                       return (
-                        <div
-                          id={`chat-msg-${msg.id}`}
+                        <ChatMessageItem
                           key={msg.id}
-                          onClick={
-                            selectionMode
-                              ? () => toggleSelectMessage(msg.id)
-                              : undefined
-                          }
-                          className={`relative flex items-center gap-2.5 rounded-2xl transition-colors ${
-                            selectionMode
-                              ? "cursor-pointer px-1.5 py-0.5 hover:bg-white/[0.05]"
-                              : ""
-                          }`}
-                        >
-                          {swipeOffset > 6 && (
-                            <div
-                              style={{
-                                opacity: Math.min(1, swipeOffset / 44),
-                                transform: `scale(${swipeReady ? 1.12 : Math.min(1, 0.72 + swipeOffset / 160)})`,
-                              }}
-                              className={`pointer-events-none absolute left-1 z-10 flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md transition-colors ${
-                                swipeReady
-                                  ? "border-sky-200/80 bg-sky-400/35 text-white"
-                                  : "border-white/50 bg-white/18 text-white/85"
-                              }`}
-                            >
-                              <Reply className="h-4 w-4" />
-                            </div>
-                          )}
-
-                          {selectionMode && (
-                            <span
-                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                                isSelected
-                                  ? "border-sky-200 bg-sky-400/55 text-white"
-                                  : "border-white/50 bg-white/10 text-transparent"
-                              }`}
-                            >
-                              <Check className="h-3 w-3" />
-                            </span>
-                          )}
-
-                          <div
-                            style={{
-                              transform:
-                                swipeOffset > 0
-                                  ? `translateX(${swipeOffset}px)`
-                                  : undefined,
-                              transition:
-                                swipeOffset > 0
-                                  ? "none"
-                                  : "transform 0.18s ease-out",
-                            }}
-                            className={`flex flex-1 min-w-0 ${
-                              isMe ? "justify-end" : "justify-start"
-                            }`}
-                          >
-                            {isVoiceOnly ? (
-                              <div
-                                onContextMenu={(e) =>
-                                  handleMessageContextMenu(e, msg)
-                                }
-                                onPointerDown={(e) =>
-                                  handleMessagePointerDown(e, msg)
-                                }
-                                onPointerMove={handleMessagePointerMove}
-                                onPointerUp={handleMessagePointerEnd}
-                                onPointerCancel={handleMessagePointerEnd}
-                                className={`flex max-w-[82%] sm:max-w-[70%] flex-col gap-1 rounded-2xl p-1 transition-shadow select-none sm:select-text touch-pan-y ${
-                                  isMe ? "items-end" : "items-start"
-                                } ${
-                                  isHighlighted
-                                    ? "ring-2 ring-white/75 bg-white/[0.06]"
-                                    : ""
-                                }`}
-                              >
-                                <p
-                                  className={`px-1 text-[11px] font-semibold leading-tight ${
-                                    isMe ? "text-sky-100/90" : "text-teal-100/90"
-                                  }`}
-                                >
-                                  {authorName}
-                                </p>
-
-                                {msg.replyTo && (
-                                  <ReplyQuoteBlock
-                                    replyTo={msg.replyTo}
-                                    isMe={isMe}
-                                    onJumpToMessage={handleJumpToMessage}
-                                  />
-                                )}
-
-                                <MessageMediaList
-                                  messageId={msg.id}
-                                  attachments={atts}
-                                  onImageClick={setLightboxImage}
-                                  isMe={isMe}
-                                />
-
-                                <div className="flex items-center justify-end gap-1 px-1 text-[10px] text-white/75">
-                                  {msg.pinned && (
-                                    <Pin className="h-2.5 w-2.5 text-sky-200" />
-                                  )}
-                                  {msg.editedAt && (
-                                    <span className="italic text-white/65">
-                                      modificato
-                                    </span>
-                                  )}
-                                  <span>{msg.timeLabel}</span>
-                                  {isMe && (
-                                    <CheckCheck
-                                      className={`h-3.5 w-3.5 ${
-                                        readAt ? "text-sky-300" : ""
-                                      }`}
-                                    />
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onContextMenu={(e) =>
-                                  handleMessageContextMenu(e, msg)
-                                }
-                                onPointerDown={(e) =>
-                                  handleMessagePointerDown(e, msg)
-                                }
-                                onPointerMove={handleMessagePointerMove}
-                                onPointerUp={handleMessagePointerEnd}
-                                onPointerCancel={handleMessagePointerEnd}
-                                className={`max-w-[78%] sm:max-w-[65%] rounded-2xl border px-3.5 py-2.5 text-sm text-white space-y-1.5 transition-shadow touch-pan-y ${
-                                  isMe
-                                    ? "rounded-br-sm border-sky-100/50 bg-sky-200/[0.09] shadow-[0_4px_14px_-6px_rgba(56,189,248,0.16),inset_0_1px_1px_rgba(255,255,255,0.82)]"
-                                    : "rounded-bl-sm border-teal-100/45 bg-teal-200/[0.08] shadow-[0_4px_14px_-6px_rgba(45,212,191,0.14),inset_0_1px_1px_rgba(255,255,255,0.80)]"
-                                } ${
-                                  isHighlighted ? "ring-2 ring-white/80" : ""
-                                }`}
-                              >
-                                <p
-                                  className={`text-[11px] font-semibold leading-tight ${
-                                    isMe ? "text-sky-100/90" : "text-teal-100/90"
-                                  }`}
-                                >
-                                  {authorName}
-                                </p>
-
-                                {msg.replyTo && (
-                                  <ReplyQuoteBlock
-                                    replyTo={msg.replyTo}
-                                    isMe={isMe}
-                                    onJumpToMessage={handleJumpToMessage}
-                                  />
-                                )}
-
-                                {msg.postPreview ? (
-                                  <div className="space-y-1.5">
-                                    <PostPreviewCard
-                                      post={msg.postPreview}
-                                      authorName={authorName}
-                                      compact
-                                      onImageClick={setLightboxImage}
-                                    />
-                                  </div>
-                                ) : (
-                                  <>
-                                    <MessageMediaList
-                                      messageId={msg.id}
-                                      attachments={atts}
-                                      onImageClick={setLightboxImage}
-                                      isMe={isMe}
-                                    />
-
-                                    {msg.text && (
-                                      <LinkedMessageText text={msg.text} />
-                                    )}
-                                  </>
-                                )}
-
-                                <div className="flex items-center justify-end gap-1 text-[10px] text-white/75">
-                                  {msg.pinned && (
-                                    <Pin className="h-2.5 w-2.5 text-sky-200" />
-                                  )}
-                                  {msg.editedAt && (
-                                    <span className="italic text-white/65">
-                                      modificato
-                                    </span>
-                                  )}
-                                  <span>{msg.timeLabel}</span>
-                                  {isMe && (
-                                    <CheckCheck
-                                      className={`h-3.5 w-3.5 ${
-                                        readAt ? "text-sky-300" : ""
-                                      }`}
-                                    />
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
+                          msg={msg}
+                          isMe={isMe}
+                          authorName={authorName}
+                          readAt={readAt}
+                          viewerPhone={manager?.phone}
+                          viewerName={manager?.name}
+                          viewerRole="manager"
+                          selectionMode={selectionMode}
+                          isSelected={isSelected}
+                          isHighlighted={isHighlighted}
+                          swipeOffset={swipeOffset}
+                          onToggleSelect={toggleSelectMessage}
+                          onContextMenu={handleMessageContextMenu}
+                          onPointerDown={handleMessagePointerDown}
+                          onPointerMove={handleMessagePointerMove}
+                          onPointerEnd={handleMessagePointerEnd}
+                          onJumpToMessage={handleJumpToMessage}
+                          onImageClick={setLightboxImage}
+                          onPostActionUpdated={handlePostActionUpdated}
+                        />
                       );
                     })}
                     {activePeerActivity && (
                       <LiveActivityBubble
-                        senderName={activeContact.displayName}
+                        senderName={activeContact.inlineAuthorLabel}
                         kind={activePeerActivity.kind}
                       />
                     )}
@@ -2121,15 +2344,14 @@ export default function ManagerChatPage() {
                       onCancel={() => setReplyTarget(null)}
                     />
                     <ChatComposerBar
-                      draft={draft}
-                      onDraftChange={setDraft}
+                      onTypingChange={setIsTyping}
                       onVoiceRecordingChange={setIsVoiceRecording}
                       pendingFiles={pendingFiles}
                       onAddFiles={handleAddFiles}
                       onRemoveFile={removePendingFile}
                       onSend={sendMessage}
                       onSendVoiceFile={handleSendVoiceFile}
-                      onOpenPostPicker={() => setPostPickerOpen(true)}
+                      onOpenPostPicker={handleOpenPostPicker}
                       sending={sending}
                       sendError={sendError}
                       textInputRef={textInputRef}
@@ -2149,14 +2371,14 @@ export default function ManagerChatPage() {
       {/* Photo Lightbox (Enlarge without downloading) */}
       {lightboxImage && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/55 p-4"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/55 p-3 md:p-4"
           onClick={() => setLightboxImage(null)}
         >
           <button
             type="button"
             onClick={() => setLightboxImage(null)}
             aria-label="Chiudi immagine"
-            className="fixed top-5 right-6 flex h-11 w-11 items-center justify-center rounded-full border border-white/60 bg-white/20 text-white backdrop-blur-xl hover:bg-white/35 cursor-pointer"
+            className="fixed top-3 right-3 md:top-5 md:right-6 flex h-11 w-11 items-center justify-center rounded-full border border-white/60 bg-white/20 text-white backdrop-blur-xl hover:bg-white/35 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -2228,7 +2450,7 @@ export default function ManagerChatPage() {
       <MessageInfoModal
         message={infoMessage}
         readAt={infoMessage ? resolveMessageReadAt(infoMessage) : undefined}
-        recipientName={activeContact?.displayName ?? "Destinatario"}
+        recipientName={activeContact?.inlineAuthorLabel ?? "Destinatario"}
         onClose={() => setInfoMessage(null)}
       />
 
@@ -2240,7 +2462,7 @@ export default function ManagerChatPage() {
       />
 
       {actionToast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[140] flex items-center gap-2 rounded-2xl border border-white/55 bg-white/22 px-4 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-xl">
+        <div className="fixed top-3 md:top-5 left-1/2 -translate-x-1/2 z-[140] max-w-[calc(100vw-1.5rem)] md:max-w-none flex items-center gap-2 rounded-2xl border border-white/55 bg-white/22 px-4 py-2 text-xs font-semibold text-white shadow-xl backdrop-blur-xl">
           <Check className="h-3.5 w-3.5 text-emerald-300" />
           <span>{actionToast}</span>
         </div>
@@ -2248,12 +2470,12 @@ export default function ManagerChatPage() {
 
       {newChatOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-3 md:p-4"
           onClick={() => setNewChatOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-white/60 bg-white/18 p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/18 p-4 md:p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
           >
             <div className="flex items-center justify-between border-b border-white/25 pb-3">
               <h2 className="text-base font-bold text-white">Nuova chat</h2>
@@ -2326,7 +2548,7 @@ export default function ManagerChatPage() {
                       </button>
                     </div>
                   ) : (
-                    filteredClientsForPicker.map((client) => {
+                    filteredClientsForPicker.map((client: any) => {
                       const matchedAcc = client.phone
                         ? accounts.find(
                             (acc) =>
@@ -2362,6 +2584,7 @@ export default function ManagerChatPage() {
                               avatarUrl={matchedAcc?.avatarUrl}
                               size="md"
                               fallback="C"
+                              cacheScope={manager?.id}
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 min-w-0">
@@ -2476,7 +2699,10 @@ export default function ManagerChatPage() {
                           {newClientPhoneCheck.account.role === "manager"
                             ? "Manager"
                             : "Cliente"}
-                          : {newClientPhoneCheck.account.name}
+                          :{" "}
+                          {newClientPhoneCheck.account.username
+                            ? `@${newClientPhoneCheck.account.username}`
+                            : newClientPhoneCheck.account.phone}
                         </p>
                       ) : (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/45 bg-amber-400/18 px-3 py-1.5 text-[11px] text-white">
@@ -2539,12 +2765,14 @@ export default function ManagerChatPage() {
           </div>
         </div>
       )}
-      <ChatPostPickerModal
-        open={postPickerOpen}
-        onClose={() => setPostPickerOpen(false)}
-        onSendPost={handleSendPostToChat}
-        activeContactName={activeContact?.displayName}
-      />
+      {postPickerOpen && (
+        <ChatPostPickerModal
+          open={postPickerOpen}
+          onClose={() => setPostPickerOpen(false)}
+          onSendPost={handleSendPostToChat}
+          activeContactName={activeContact?.displayName}
+        />
+      )}
     </DashboardShell>
   );
 }

@@ -1,8 +1,27 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import {
+  getCachedAvatarDataUrl,
+  getInitialCachedAvatarDataUrl,
+  isAvatarUrlReady,
+  isClientHydrated,
+  markAvatarUrlLoaded,
+  subscribeAvatarCache,
+  warmAvatarUrl,
+} from "@/lib/avatarCache";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const AVATAR_TINTS = [
   "from-sky-400/45 to-indigo-500/45",
@@ -55,9 +74,11 @@ interface ProfileAvatarProps {
   title?: string;
   className?: string;
   previewable?: boolean;
+  cacheScope?: string | null;
+  loading?: boolean;
 }
 
-export function ProfileAvatar({
+function ProfileAvatarInner({
   name,
   avatarUrl,
   size = "md",
@@ -66,16 +87,87 @@ export function ProfileAvatar({
   title,
   className = "",
   previewable = false,
+  cacheScope,
+  loading = false,
 }: ProfileAvatarProps) {
-  const [imgError, setImgError] = useState(false);
+  const cleanUrl = typeof avatarUrl === "string" ? avatarUrl.trim() : "";
+
+  const [cachedEntry, setCachedEntry] = useState<{
+    url: string;
+    dataUrl: string;
+  } | null>(() => {
+    const initial = getInitialCachedAvatarDataUrl(cleanUrl, cacheScope);
+    return initial && cleanUrl ? { url: cleanUrl, dataUrl: initial } : null;
+  });
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(() =>
+    cleanUrl && isClientHydrated() && isAvatarUrlReady(cleanUrl, cacheScope)
+      ? cleanUrl
+      : null
+  );
+  const [erroredUrl, setErroredUrl] = useState<string | null>(null);
+  const [fallbackRemoteUrl, setFallbackRemoteUrl] = useState<string | null>(
+    null
+  );
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewFallback, setPreviewFallback] = useState(false);
+
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!cleanUrl) return;
+    const dataUrl = getCachedAvatarDataUrl(cleanUrl, cacheScope);
+    if (dataUrl) {
+      setCachedEntry((prev) =>
+        prev?.url === cleanUrl && prev.dataUrl === dataUrl
+          ? prev
+          : { url: cleanUrl, dataUrl }
+      );
+      setLoadedUrl(cleanUrl);
+      return;
+    }
+
+    if (isAvatarUrlReady(cleanUrl, cacheScope)) {
+      setLoadedUrl(cleanUrl);
+      return;
+    }
+
+    const imgEl = imgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      markAvatarUrlLoaded(cleanUrl, cacheScope);
+      setLoadedUrl(cleanUrl);
+    }
+  }, [cleanUrl, cacheScope]);
 
   useEffect(() => {
-    setImgError(false);
-  }, [avatarUrl]);
+    if (!cleanUrl) return;
+
+    const syncFromCache = () => {
+      const dataUrl = getCachedAvatarDataUrl(cleanUrl, cacheScope);
+      if (dataUrl) {
+        setCachedEntry((prev) =>
+          prev?.url === cleanUrl && prev.dataUrl === dataUrl
+            ? prev
+            : { url: cleanUrl, dataUrl }
+        );
+        setLoadedUrl(cleanUrl);
+      }
+    };
+
+    syncFromCache();
+    const unsub = subscribeAvatarCache(syncFromCache);
+
+    if (!getCachedAvatarDataUrl(cleanUrl, cacheScope)) {
+      void warmAvatarUrl(cleanUrl, cacheScope);
+    }
+
+    return unsub;
+  }, [cleanUrl, cacheScope]);
 
   useEffect(() => {
-    if (!previewOpen) return;
+    if (!previewOpen) {
+      setPreviewFallback(false);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setPreviewOpen(false);
     };
@@ -83,8 +175,26 @@ export function ProfileAvatar({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [previewOpen]);
 
+  const liveCachedDataUrl =
+    cleanUrl && fallbackRemoteUrl !== cleanUrl
+      ? (isClientHydrated()
+          ? getCachedAvatarDataUrl(cleanUrl, cacheScope)
+          : null) ??
+        (cachedEntry?.url === cleanUrl ? cachedEntry.dataUrl : null)
+      : null;
+
+  const renderSrc = liveCachedDataUrl || cleanUrl;
+  const hasError = Boolean(cleanUrl && erroredUrl === cleanUrl);
+  const showImage = Boolean(cleanUrl && !hasError);
+  const showNeutralPlaceholder = !showImage && loading;
+  const isImageReady = Boolean(
+    showImage &&
+      (Boolean(liveCachedDataUrl) ||
+        loadedUrl === cleanUrl ||
+        (isClientHydrated() && isAvatarUrlReady(cleanUrl, cacheScope)))
+  );
+
   const initials = getInitials(name) || fallback;
-  const showImage = Boolean(avatarUrl && !imgError);
   const tint = getTintClass(name || fallback);
   const canPreview = previewable && showImage;
 
@@ -95,10 +205,35 @@ export function ProfileAvatar({
     setPreviewOpen(true);
   }
 
+  function handleImgLoad() {
+    if (!cleanUrl) return;
+    markAvatarUrlLoaded(cleanUrl, cacheScope);
+    setLoadedUrl(cleanUrl);
+    if (!liveCachedDataUrl) {
+      void warmAvatarUrl(cleanUrl, cacheScope);
+    }
+  }
+
+  function handleImgError() {
+    if (!cleanUrl) return;
+    if (liveCachedDataUrl && fallbackRemoteUrl !== cleanUrl) {
+      setFallbackRemoteUrl(cleanUrl);
+      return;
+    }
+    setErroredUrl(cleanUrl);
+  }
+
+  const previewSrc =
+    previewFallback && liveCachedDataUrl
+      ? liveCachedDataUrl
+      : cleanUrl || renderSrc;
+
   return (
     <>
       <div
-        title={canPreview ? `${title ?? name} — Clicca per ingrandire` : title ?? name}
+        title={
+          canPreview ? `${title ?? name} — Clicca per ingrandire` : title ?? name
+        }
         onClick={canPreview ? handlePreviewClick : undefined}
         role={canPreview ? "button" : undefined}
         tabIndex={canPreview ? 0 : undefined}
@@ -114,7 +249,9 @@ export function ProfileAvatar({
             : undefined
         }
         className={`relative flex shrink-0 items-center justify-center rounded-full border border-white/60 shadow-[inset_0_1px_1px_rgba(255,255,255,0.8)] ${
-          showImage ? "bg-white/16" : `bg-gradient-to-br ${tint}`
+          showImage || showNeutralPlaceholder
+            ? "bg-white/16"
+            : `bg-gradient-to-br ${tint}`
         } font-bold text-white ${SIZE_CLASSES[size]} ${
           canPreview
             ? "cursor-zoom-in transition-transform hover:scale-105"
@@ -125,11 +262,19 @@ export function ProfileAvatar({
           {showImage ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={avatarUrl!}
+              ref={imgRef}
+              src={renderSrc}
               alt={name}
-              onError={() => setImgError(true)}
-              className="h-full w-full object-cover"
+              loading="eager"
+              decoding={liveCachedDataUrl ? "sync" : "async"}
+              onLoad={handleImgLoad}
+              onError={handleImgError}
+              className={`h-full w-full object-cover ${
+                isImageReady ? "opacity-100" : "opacity-0"
+              }`}
             />
+          ) : showNeutralPlaceholder ? (
+            <span aria-hidden="true" className="h-full w-full" />
           ) : (
             <span className="select-none leading-none">{initials}</span>
           )}
@@ -147,7 +292,7 @@ export function ProfileAvatar({
         typeof document !== "undefined" &&
         createPortal(
           <div
-            className="fixed inset-0 z-[140] flex flex-col items-center justify-center gap-4 bg-slate-950/55 p-6"
+            className="fixed inset-0 z-[140] flex flex-col items-center justify-center gap-4 bg-slate-950/55 p-4 md:p-6"
             onClick={(e) => {
               e.stopPropagation();
               setPreviewOpen(false);
@@ -160,19 +305,24 @@ export function ProfileAvatar({
                 setPreviewOpen(false);
               }}
               aria-label="Chiudi foto profilo"
-              className="fixed top-5 right-6 flex h-11 w-11 items-center justify-center rounded-full border border-white/60 bg-white/20 text-white backdrop-blur-xl hover:bg-white/35 cursor-pointer"
+              className="fixed top-3 right-3 md:top-5 md:right-6 flex h-11 w-11 items-center justify-center rounded-full border border-white/60 bg-white/20 text-white backdrop-blur-xl hover:bg-white/35 cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className="h-72 w-72 sm:h-96 sm:w-96 overflow-hidden rounded-full border-2 border-white/75 bg-white/10 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.55),inset_0_1px_1px_rgba(255,255,255,0.85)]"
+              className="h-64 w-64 max-h-[78vw] max-w-[78vw] md:h-96 md:w-96 md:max-h-none md:max-w-none overflow-hidden rounded-full border-2 border-white/75 bg-white/10 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.55),inset_0_1px_1px_rgba(255,255,255,0.85)]"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={avatarUrl!}
+                src={previewSrc}
                 alt={name}
+                onError={() => {
+                  if (!previewFallback && liveCachedDataUrl) {
+                    setPreviewFallback(true);
+                  }
+                }}
                 className="h-full w-full object-cover"
               />
             </div>
@@ -188,3 +338,5 @@ export function ProfileAvatar({
     </>
   );
 }
+
+export const ProfileAvatar = memo(ProfileAvatarInner);

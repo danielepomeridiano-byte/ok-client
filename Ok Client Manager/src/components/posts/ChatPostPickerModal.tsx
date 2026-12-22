@@ -14,18 +14,40 @@ import {
 } from "lucide-react";
 import { GlassModal } from "@/components/ui/GlassModal";
 import { GlassButton } from "@/components/ui/GlassButton";
+import { GlassSelect, type GlassSelectOption } from "@/components/ui/GlassSelect";
+import { ShareApprovalToggle } from "@/components/posts/ShareApprovalToggle";
 import {
+  ASPECT_RATIO_META,
+  ASPECT_RATIO_ORDER,
   PLATFORM_META,
+  SELECTABLE_PLATFORMS,
   STATUS_META,
   type PostAspectRatio,
-  type SocialPlatform,
+  type SelectableSocialPlatform,
   type SocialPost,
 } from "@/lib/postTypes";
+
+const PICKER_PLATFORM_OPTIONS: GlassSelectOption<SelectableSocialPlatform>[] =
+  SELECTABLE_PLATFORMS.map((key) => ({
+    value: key,
+    label: PLATFORM_META[key].label,
+    description: PLATFORM_META[key].description,
+    badge: PLATFORM_META[key].shortLabel,
+    badgeClassName: PLATFORM_META[key].badgeClass,
+    dotClassName: PLATFORM_META[key].dotClass,
+  }));
+
+const PICKER_RATIO_OPTIONS: GlassSelectOption<PostAspectRatio>[] =
+  ASPECT_RATIO_ORDER.map((ratio) => ({
+    value: ratio,
+    label: ASPECT_RATIO_META[ratio].label,
+    description: ASPECT_RATIO_META[ratio].description,
+  }));
 
 interface ChatPostPickerModalProps {
   open: boolean;
   onClose: () => void;
-  onSendPost: (post: SocialPost) => Promise<void> | void;
+  onSendPost: (post: SocialPost, approvalEnabled: boolean) => Promise<void> | void;
   activeContactName?: string;
 }
 
@@ -40,13 +62,15 @@ export function ChatPostPickerModal({
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const [includeApprovalButtons, setIncludeApprovalButtons] = useState(true);
 
   // Quick create form state
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [tags, setTags] = useState<string[]>([]);
-  const [platform, setPlatform] = useState<SocialPlatform>("instagram");
+  const [platform, setPlatform] =
+    useState<SelectableSocialPlatform>("instagram");
   const [aspectRatio, setAspectRatio] = useState<PostAspectRatio>("4:5");
   const [cta, setCta] = useState("");
   const [image, setImage] = useState<{
@@ -66,6 +90,7 @@ export function ChatPostPickerModal({
     setView("menu");
     setSearch("");
     setError(null);
+    setIncludeApprovalButtons(true);
     setLoading(true);
     fetch("/api/posts")
       .then((r) => (r.ok ? r.json() : { posts: [] }))
@@ -174,7 +199,7 @@ export function ChatPostPickerModal({
       });
       if (!res.ok) throw new Error("Impossibile salvare il post.");
       const data = (await res.json()) as { post: SocialPost };
-      await onSendPost(data.post);
+      await onSendPost(data.post, includeApprovalButtons);
       resetCreateForm();
       onClose();
     } catch (err) {
@@ -187,7 +212,7 @@ export function ChatPostPickerModal({
   async function handleSelectExisting(post: SocialPost) {
     setSendingId(post.id);
     try {
-      await onSendPost(post);
+      await onSendPost(post, includeApprovalButtons);
       onClose();
     } finally {
       setSendingId(null);
@@ -222,6 +247,13 @@ export function ChatPostPickerModal({
       }
       maxWidthClass="max-w-xl"
     >
+      <div className="space-y-3">
+        <ShareApprovalToggle
+          enabled={includeApprovalButtons}
+          onChange={setIncludeApprovalButtons}
+          mode="chat"
+        />
+
       {view === "menu" && (
         <div className="space-y-3">
           <button
@@ -289,7 +321,7 @@ export function ChatPostPickerModal({
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <div className="relative flex-1">
+            <div className="relative flex-1 min-w-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/65" />
               <input
                 type="text"
@@ -340,7 +372,7 @@ export function ChatPostPickerModal({
                 return (
                   <div
                     key={post.id}
-                    className="flex items-center gap-3 rounded-2xl border border-white/30 bg-white/10 p-2.5 hover:bg-white/16 transition-colors"
+                    className="flex items-center gap-2 md:gap-3 rounded-2xl border border-white/30 bg-white/10 p-2 md:p-2.5 hover:bg-white/16 transition-colors"
                   >
                     {post.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -426,28 +458,26 @@ export function ChatPostPickerModal({
             }}
           />
 
-          <div className="grid grid-cols-2 gap-2">
-            <select
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <GlassSelect
               value={platform}
-              onChange={(e) => setPlatform(e.target.value as SocialPlatform)}
-              className="rounded-xl border border-white/45 bg-slate-900/40 px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-            >
-              {Object.entries(PLATFORM_META).map(([key, meta]) => (
-                <option key={key} value={key} className="bg-slate-800">
-                  {meta.label}
-                </option>
-              ))}
-            </select>
-            <select
+              onChange={(nextPlatform) => {
+                setPlatform(nextPlatform);
+                if (nextPlatform === "tiktok") {
+                  setAspectRatio("9:16");
+                }
+              }}
+              options={PICKER_PLATFORM_OPTIONS}
+              ariaLabel="Piattaforma social"
+              sheetTitle="Seleziona piattaforma"
+            />
+            <GlassSelect
               value={aspectRatio}
-              onChange={(e) => setAspectRatio(e.target.value as PostAspectRatio)}
-              className="rounded-xl border border-white/45 bg-slate-900/40 px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-            >
-              <option value="4:5" className="bg-slate-800">4:5 (Feed verticale)</option>
-              <option value="1:1" className="bg-slate-800">1:1 (Quadrato)</option>
-              <option value="9:16" className="bg-slate-800">9:16 (Reel/Story)</option>
-              <option value="16:9" className="bg-slate-800">16:9 (Landscape)</option>
-            </select>
+              onChange={setAspectRatio}
+              options={PICKER_RATIO_OPTIONS}
+              ariaLabel="Formato post"
+              sheetTitle="Seleziona formato"
+            />
           </div>
 
           {image ? (
@@ -570,6 +600,7 @@ export function ChatPostPickerModal({
           </div>
         </div>
       )}
+      </div>
     </GlassModal>
   );
 }

@@ -133,7 +133,7 @@ export function MessageContextMenu({
       <div
         style={{ left: `${left}px`, top: `${top}px`, width: `${menuW}px` }}
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-[125] rounded-2xl border border-white/60 bg-white/18 p-1.5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.88] shadow-[0_18px_42px_-12px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-0.5"
+        className="fixed z-[125] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-2xl border border-white/60 bg-white/18 p-1.5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.88] shadow-[0_18px_42px_-12px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-0.5"
       >
         <button
           type="button"
@@ -267,12 +267,12 @@ export function MessageInfoModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/40 p-4"
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/40 p-3 md:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl border border-white/60 bg-white/18 p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
+        className="w-full max-w-sm max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/18 p-4 md:p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
       >
         <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
           <div className="flex items-center gap-2">
@@ -370,13 +370,13 @@ export function MessageEditModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/40 p-4"
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/40 p-3 md:p-4"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-3xl border border-white/60 bg-white/18 p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/18 p-4 md:p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
       >
         <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
           <div className="flex items-center gap-2">
@@ -474,7 +474,7 @@ export function ReplyPreviewBar({ replyTo, onCancel }: ReplyPreviewBarProps) {
   if (!replyTo) return null;
 
   return (
-    <div className="flex items-center justify-between gap-2.5 border-t border-white/20 bg-white/[0.06] px-4 py-2 text-white">
+    <div className="shrink-0 flex items-center justify-between gap-2 md:gap-2.5 border-t border-white/20 bg-white/[0.06] px-3 py-1.5 md:px-4 md:py-2 text-white">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 border-l-2 border-l-sky-200/90 pl-2.5">
         <Reply className="h-3.5 w-3.5 shrink-0 text-sky-200" />
         <div className="min-w-0 flex-1">
@@ -523,7 +523,7 @@ export function PinnedMessagesBanner({
   const current = pinnedMessages[activeIndex] ?? pinnedMessages[0];
 
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-white/20 bg-white/[0.06] px-4 py-2 text-xs text-white">
+    <div className="shrink-0 flex items-center justify-between gap-2 md:gap-3 border-b border-white/20 bg-white/[0.06] px-3 py-1.5 md:px-4 md:py-2 text-xs text-white">
       <button
         type="button"
         onClick={() => {
@@ -583,7 +583,7 @@ export function SelectionActionBar({
   const allPinned = count > 0 && selectedMessages.every((m) => Boolean(m.pinned));
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/20 bg-transparent px-4 py-3 text-white">
+    <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 md:gap-2.5 border-t border-white/20 bg-transparent px-2.5 py-2 md:px-4 md:py-3 text-white">
       <div className="flex items-center gap-2.5">
         <button
           type="button"
@@ -679,12 +679,12 @@ export function DeleteMessageModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/40 p-4"
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/40 p-3 md:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xs rounded-3xl border border-white/60 bg-white/18 p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
+        className="w-full max-w-xs max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/18 p-4 md:p-5 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.9] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.42),inset_0_1px_1px_rgba(255,255,255,0.82)] space-y-4"
       >
         <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
           <div className="flex items-center gap-2">

@@ -21,6 +21,7 @@ import { GlassNavbar } from "@/components/ui/GlassNavbar";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { GlassModal } from "@/components/ui/GlassModal";
+import { GlassSelect, type GlassSelectOption } from "@/components/ui/GlassSelect";
 import { StatusBadge, type PostStatus } from "@/components/ui/StatusBadge";
 
 export type SocialChannel =
@@ -58,12 +59,11 @@ interface ClientBoardClientProps {
 
 type FilterTab = "all" | PostStatus;
 
-const CHANNELS: SocialChannel[] = [
+const SELECTABLE_CHANNELS: Exclude<SocialChannel, "x">[] = [
   "instagram",
   "facebook",
   "tiktok",
   "linkedin",
-  "x",
   "other",
 ];
 
@@ -398,9 +398,9 @@ export function ClientBoardClient({
     <div className="min-h-screen flex flex-col">
       <GlassNavbar />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 space-y-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 md:px-6 md:py-8 space-y-5 md:space-y-6">
         {/* Intestazione cliente */}
-        <GlassCard intensity="medium" className="p-5 sm:p-6 space-y-4">
+        <GlassCard intensity="medium" className="p-4 md:p-6 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div className="space-y-1">
               <Link
@@ -416,8 +416,8 @@ export function ClientBoardClient({
               <p className="text-xs text-slate-600">{client.contact_email}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 rounded-2xl border border-white/75 bg-white/60 px-3 py-1.5 backdrop-blur-xl">
+            <div className="flex flex-wrap items-center gap-2 md:gap-3">
+              <div className="flex max-md:w-full max-md:justify-between items-center gap-2 rounded-2xl border border-white/75 bg-white/60 px-3 py-1.5 backdrop-blur-xl">
                 <label
                   htmlFor="reminderDaysInput"
                   className="text-xs font-medium text-slate-700"
@@ -649,18 +649,26 @@ export function ClientBoardClient({
               >
                 {t("postModal.channelLabel")}
               </label>
-              <select
+              <GlassSelect
                 id="postChannel"
                 value={channel}
-                onChange={(e) => setChannel(e.target.value as SocialChannel)}
-                className="w-full rounded-2xl border border-white/75 bg-white/65 px-4 py-2.5 text-sm text-slate-900 backdrop-blur-xl focus:outline-none focus:ring-2 focus:ring-sky-400/50"
-              >
-                {CHANNELS.map((ch) => (
-                  <option key={ch} value={ch}>
-                    {tChannels(ch)}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setChannel(val as SocialChannel)}
+                options={SELECTABLE_CHANNELS.map(
+                  (ch): GlassSelectOption<SocialChannel> => ({
+                    value: ch,
+                    label: tChannels(ch),
+                  })
+                )}
+                ariaLabel={t("postModal.channelLabel")}
+                sheetTitle={t("postModal.channelLabel")}
+                size="md"
+                variant="light-glass"
+                fallbackOption={
+                  channel === "x"
+                    ? { label: `${tChannels("x")} (archiviato)` }
+                    : undefined
+                }
+              />
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -755,7 +763,7 @@ export function ClientBoardClient({
       </GlassModal>
 
       {toast ? (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-white/80 bg-slate-900/90 px-4 py-2.5 text-sm font-medium text-white shadow-xl backdrop-blur-xl">
+        <div className="fixed bottom-4 left-4 right-4 md:left-auto md:bottom-5 md:right-5 z-50 flex items-center justify-center md:justify-start gap-2 rounded-2xl border border-white/80 bg-slate-900/90 px-4 py-2.5 text-sm font-medium text-white shadow-xl backdrop-blur-xl">
           <Check className="h-4 w-4 text-emerald-400" />
           <span>{toast}</span>
         </div>

@@ -14,11 +14,13 @@
 
 html {
   background-color: #7d93a3;
+  overflow-x: clip;
 }
 
 body {
   position: relative;
   min-height: 100vh;
+  overflow-x: clip;
   color: var(--foreground);
   background: transparent;
   font-family: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
@@ -41,6 +43,8 @@ body::before {
   background-position: center;
   background-repeat: no-repeat;
   pointer-events: none;
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .liquid-glass-scroll {
@@ -110,4 +114,30 @@ body::before {
 
 .chat-mic-blink {
   animation: chatMicBlink 1.05s ease-in-out infinite;
+}
+
+@media (max-width: 767px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  html.mobile-chat-open,
+  body.mobile-chat-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+    height: 100%;
+    min-height: 0;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

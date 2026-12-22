@@ -5,6 +5,7 @@
   "status": {
     "pending": "Pending",
     "approved": "Approved",
+    "rejected": "Rejected",
     "changes_requested": "Changes requested"
   },
   "channels": {
@@ -24,6 +25,7 @@
       "all": "All",
       "pending": "Pending",
       "approved": "Approved",
+      "rejected": "Rejected",
       "changes_requested": "Changes requested"
     },
     "scheduledFor": "Scheduled for",
@@ -33,12 +35,15 @@
     "feedbackSentTitle": "Change request sent",
     "editFeedback": "Edit request",
     "approveButton": "Approve",
+    "rejectButton": "Reject",
     "requestChangesButton": "Request changes",
     "feedbackPlaceholder": "Write what you would like to change (caption, image, date...)",
     "sendRequestButton": "Send request",
     "cancelButton": "Cancel",
-    "approvedToast": "Post approved!",
-    "changesToast": "Change request sent!",
+    "approvedToast": "Post approved! Your Manager has been notified.",
+    "rejectedToast": "Post rejected. Your Manager has been notified.",
+    "changesToast": "Change request sent to your Manager!",
+    "alreadySentToast": "Response already saved.",
     "errorToast": "Unable to save your response. Please try again.",
     "feedbackRequired": "Please enter a short note explaining the requested changes.",
     "closeImage": "Close preview"

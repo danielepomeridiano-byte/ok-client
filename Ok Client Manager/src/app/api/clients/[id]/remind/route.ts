@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/email/resend";
+import { buildPostsReminderEmailTemplate } from "@/lib/emailService";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -43,40 +44,18 @@ export async function POST(_request: Request, { params }: RouteParams) {
   const reviewUrl = `${appUrl}/review/${client.public_token}`;
   const count = pendingPosts.length;
 
-  const subject =
-    lang === "it"
-      ? `[OkClient] Promemoria: ${count} post in attesa di approvazione`
-      : `[OkClient] Reminder: ${count} posts awaiting approval`;
-
-  const html =
-    lang === "it"
-      ? `
-        <div style="font-family:sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
-          <h2>Ciao ${client.name},</h2>
-          <p>Ci sono <strong>${count}</strong> post in attesa della tua approvazione su OkClient.</p>
-          <p style="margin-top:20px;">
-            <a href="${reviewUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:600;">
-              Revisiona i post ora
-            </a>
-          </p>
-        </div>
-      `
-      : `
-        <div style="font-family:sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
-          <h2>Hi ${client.name},</h2>
-          <p>You have <strong>${count}</strong> posts awaiting your approval on OkClient.</p>
-          <p style="margin-top:20px;">
-            <a href="${reviewUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:600;">
-              Review posts now
-            </a>
-          </p>
-        </div>
-      `;
+  const template = buildPostsReminderEmailTemplate({
+    clientName: client.name,
+    pendingCount: count,
+    reviewUrl,
+    lang,
+  });
 
   const result = await sendEmail({
     to: client.contact_email,
-    subject,
-    html,
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
   });
 
   if (result.sent || result.skipped) {
@@ -85,7 +64,7 @@ export async function POST(_request: Request, { params }: RouteParams) {
       .update({ last_reminded_at: new Date().toISOString() })
       .in(
         "id",
-        pendingPosts.map((p) => p.id)
+        pendingPosts.map((p: any) => p.id)
       );
   }
 

@@ -1,5 +1,10 @@
-import fs from "fs";
-import path from "path";
+import {
+  deleteRecord,
+  getRecord,
+  listRecords,
+  putRecord,
+  replaceRecords,
+} from "./cloudDb";
 import type {
   PostAspectRatio,
   PostStatus,
@@ -7,10 +12,20 @@ import type {
   SocialPlatform,
 } from "./sharedStore";
 
+export type PostReviewStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "changes_requested";
+
 export interface PostShareRecord {
   clientName: string;
   clientPhone: string;
   sharedAt: string;
+  channel?: "chat" | "whatsapp";
+  clientId?: string;
+  reviewUrl?: string;
+  approvalEnabled?: boolean;
 }
 
 export interface SocialPost {
@@ -31,50 +46,56 @@ export interface SocialPost {
   location?: string;
   scheduledAt?: string;
   notes?: string;
+  ownerUserId?: string;
+  clientId?: string;
   clientName?: string;
   clientPhone?: string;
+  linkedReviewPostId?: string;
+  reviewToken?: string;
+  approvalEnabled?: boolean;
+  reviewStatus?: PostReviewStatus;
+  reviewFeedback?: string;
+  reviewedAt?: string;
   status: PostStatus;
   sharedWith: PostShareRecord[];
   createdAt: string;
   updatedAt: string;
 }
 
-const DATA_DIR =
-  process.env.OKCLIENT_SHARED_DATA_DIR ||
-  path.join("C:", "Users", "Danie", "Desktop", "OK Client", "Archivio Condiviso");
-
-const POSTS_DB_PATH =
-  process.env.OKCLIENT_POSTS_DB_PATH || path.join(DATA_DIR, "posts.json");
-
-export function readPosts(): SocialPost[] {
-  try {
-    if (!fs.existsSync(POSTS_DB_PATH)) return [];
-    const raw = fs.readFileSync(POSTS_DB_PATH, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed as SocialPost[];
-  } catch {
-    return [];
-  }
+export async function readPosts(): Promise<SocialPost[]> {
+  return listRecords<SocialPost>("social_posts");
 }
 
-export function writePosts(posts: SocialPost[]): void {
-  const dir = path.dirname(POSTS_DB_PATH);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  fs.writeFileSync(POSTS_DB_PATH, JSON.stringify(posts, null, 2), "utf-8");
+export async function getPostById(id: string): Promise<SocialPost | null> {
+  return getRecord<SocialPost>("social_posts", id);
 }
 
-export function sanitizePlatform(value: unknown): SocialPlatform {
+export async function putPost(post: SocialPost): Promise<void> {
+  await putRecord("social_posts", post.id, post, post.createdAt);
+}
+
+export async function deletePostById(id: string): Promise<void> {
+  await deleteRecord("social_posts", id);
+}
+
+export async function writePosts(posts: SocialPost[]): Promise<void> {
+  await replaceRecords("social_posts", posts, (r) => r.id, (r) => r.createdAt);
+}
+
+export function sanitizePlatform(
+  value: unknown,
+  options?: { allowLegacyX?: boolean }
+): SocialPlatform {
   if (
     value === "instagram" ||
-    value === "tiktok" ||
-    value === "linkedin" ||
     value === "facebook" ||
-    value === "x"
+    value === "tiktok" ||
+    value === "linkedin"
   ) {
     return value;
+  }
+  if (options?.allowLegacyX && value === "x") {
+    return "x";
   }
   return "instagram";
 }

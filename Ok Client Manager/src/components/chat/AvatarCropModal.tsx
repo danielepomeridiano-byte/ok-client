@@ -174,12 +174,12 @@ export function AvatarCropModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/45 p-4"
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/45 p-3 md:p-4"
       onClick={onCancel}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl border border-white/60 bg-white/16 p-6 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.45),inset_0_1px_1px_rgba(255,255,255,0.8)] space-y-5"
+        className="w-full max-w-sm max-h-[90dvh] overflow-y-auto md:max-h-none md:overflow-visible rounded-2xl md:rounded-3xl border border-white/60 bg-white/16 p-4 md:p-6 text-white backdrop-blur-2xl backdrop-saturate-150 backdrop-brightness-[0.86] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.45),inset_0_1px_1px_rgba(255,255,255,0.8)] space-y-4 md:space-y-5"
       >
         <div className="flex items-center justify-between border-b border-white/25 pb-3">
           <div>

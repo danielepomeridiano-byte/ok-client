@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-export type PostStatus = "pending" | "approved" | "changes_requested";
+export type PostStatus = "pending" | "approved" | "rejected" | "changes_requested";
 
 interface StatusBadgeProps {
   status: PostStatus;
@@ -15,24 +15,29 @@ const statusStyles: Record<
 > = {
   pending: {
     container:
-      "bg-amber-400/20 border-amber-300/60 text-amber-950 shadow-[0_4px_14px_-4px_rgba(245,158,11,0.25)]",
-    dot: "bg-amber-500",
+      "bg-sky-400/22 border-sky-200/60 text-sky-50 shadow-[0_4px_14px_-4px_rgba(56,189,248,0.28)]",
+    dot: "bg-sky-300",
   },
   approved: {
     container:
-      "bg-emerald-400/20 border-emerald-300/60 text-emerald-950 shadow-[0_4px_14px_-4px_rgba(16,185,129,0.25)]",
-    dot: "bg-emerald-500",
+      "bg-emerald-400/24 border-emerald-200/60 text-emerald-50 shadow-[0_4px_14px_-4px_rgba(16,185,129,0.28)]",
+    dot: "bg-emerald-300",
+  },
+  rejected: {
+    container:
+      "bg-rose-500/28 border-rose-200/65 text-rose-50 shadow-[0_4px_14px_-4px_rgba(244,63,94,0.3)]",
+    dot: "bg-rose-300",
   },
   changes_requested: {
     container:
-      "bg-rose-400/20 border-rose-300/60 text-rose-950 shadow-[0_4px_14px_-4px_rgba(244,63,94,0.25)]",
-    dot: "bg-rose-500",
+      "bg-amber-400/24 border-amber-200/60 text-amber-50 shadow-[0_4px_14px_-4px_rgba(245,158,11,0.28)]",
+    dot: "bg-amber-300",
   },
 };
 
 export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
   const t = useTranslations("status");
-  const styles = statusStyles[status];
+  const styles = statusStyles[status] ?? statusStyles.pending;
 
   return (
     <span

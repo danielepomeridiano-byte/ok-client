@@ -13,10 +13,26 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ activities: [] });
   }
 
-  const activities = readLiveActivities().filter((a) =>
+  const activities = (await readLiveActivities()).filter((a) =>
     phonesMatch(a.toPhone, userPhone)
   );
-  return NextResponse.json({ activities });
+  if (activities.length === 0) {
+    const etag = 'W/"act-0"';
+    if (request.headers.get("if-none-match") === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: { ETag: etag, "Cache-Control": "no-cache" },
+      });
+    }
+    return NextResponse.json(
+      { activities: [] },
+      { headers: { ETag: etag, "Cache-Control": "no-cache" } }
+    );
+  }
+  return NextResponse.json(
+    { activities },
+    { headers: { "Cache-Control": "no-cache" } }
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -46,6 +62,6 @@ export async function POST(request: NextRequest) {
 
   const kind =
     body.kind === "typing" || body.kind === "recording" ? body.kind : null;
-  setLiveActivity(fromPhone, toPhone, kind);
+  await setLiveActivity(fromPhone, toPhone, kind);
   return NextResponse.json({ ok: true });
 }

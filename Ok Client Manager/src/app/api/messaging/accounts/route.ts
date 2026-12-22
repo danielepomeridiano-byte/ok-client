@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  getSessionCookieName,
+  upsertMessagingAccount,
+  userFromSession,
+} from "@/lib/accountSecurity";
+import { handleAuthError, readJsonBody } from "@/lib/authHttp";
+import {
   normalizePhone,
   phonesMatch,
-  readSharedDb,
-  writeSharedDb,
-  type SharedAccount,
+  readSharedAccounts,
+  touchAccountPresence,
 } from "@/lib/sharedStore";
 
 export async function GET(request: NextRequest) {
   const phone = request.nextUrl.searchParams.get("phone") ?? "";
-  const db = readSharedDb();
+  const accounts = await readSharedAccounts();
 
   if (phone.trim()) {
-    const matches = db.accounts.filter((acc) => phonesMatch(acc.phone, phone));
+    const matches = accounts.filter((acc) => phonesMatch(acc.phone, phone));
     return NextResponse.json({
       exists: matches.length > 0,
       account: matches[0] ?? null,
@@ -20,108 +25,51 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  return NextResponse.json({ accounts: db.accounts });
+  return NextResponse.json({ accounts });
 }
 
 export async function POST(request: NextRequest) {
-  const body = (await request.json()) as {
-    id?: string;
-    role?: "manager" | "client";
-    name?: string;
-    email?: string;
-    phone?: string;
-    avatarUrl?: string;
-    removeAvatar?: boolean;
-  };
+  try {
+    const body = await readJsonBody<{
+      id?: string;
+      role?: "manager" | "client";
+      name?: string;
+      email?: string;
+      phone?: string;
+      avatarUrl?: string;
+      removeAvatar?: boolean;
+    }>(request);
 
-  const rawPhone = (body.phone ?? "").trim();
-  const normalized = normalizePhone(rawPhone);
-  const name = (body.name ?? "").trim();
-  const role: "manager" | "client" =
-    body.role === "manager" ? "manager" : "client";
-
-  if (!normalized || !name) {
-    return NextResponse.json(
-      { error: "Nome e numero di telefono sono obbligatori." },
-      { status: 400 }
-    );
+    const token = request.cookies.get(getSessionCookieName("manager"))?.value;
+    const sessionUser = await userFromSession(token);
+    const result = await upsertMessagingAccount(body, sessionUser);
+    return NextResponse.json(result);
+  } catch (err) {
+    return handleAuthError(err, "Errore aggiornamento account chat.");
   }
-
-  const nowIso = new Date().toISOString();
-  const db = readSharedDb();
-  const existingIdx = db.accounts.findIndex(
-    (acc) => phonesMatch(acc.phone, normalized) && acc.role === role
-  );
-
-  const requestedAvatar =
-    typeof body.avatarUrl === "string" && body.avatarUrl.trim()
-      ? body.avatarUrl.trim()
-      : undefined;
-
-  if (existingIdx >= 0) {
-    const updated: SharedAccount = {
-      ...db.accounts[existingIdx],
-      name,
-      email: body.email?.trim() || db.accounts[existingIdx].email,
-      rawPhone,
-      phone: normalized,
-      avatarUrl: body.removeAvatar
-        ? undefined
-        : requestedAvatar ?? db.accounts[existingIdx].avatarUrl,
-      lastSeenAt: nowIso,
-    };
-    db.accounts[existingIdx] = updated;
-    writeSharedDb(db);
-    return NextResponse.json({ account: updated, created: false });
-  }
-
-  const created: SharedAccount = {
-    id: body.id || `${role}-${Date.now()}`,
-    role,
-    name,
-    email: body.email?.trim() || undefined,
-    phone: normalized,
-    rawPhone,
-    avatarUrl: body.removeAvatar ? undefined : requestedAvatar,
-    createdAt: nowIso,
-    lastSeenAt: nowIso,
-  };
-
-  db.accounts.push(created);
-  writeSharedDb(db);
-  return NextResponse.json({ account: created, created: true });
 }
 
 export async function PATCH(request: NextRequest) {
-  const body = (await request.json()) as {
-    phone?: string;
-    role?: "manager" | "client";
-    offline?: boolean;
-  };
+  try {
+    const body = await readJsonBody<{
+      phone?: string;
+      role?: "manager" | "client";
+      offline?: boolean;
+    }>(request);
 
-  const phone = normalizePhone(body.phone ?? "");
-  if (!phone) {
-    return NextResponse.json({ ok: false }, { status: 400 });
-  }
-
-  const db = readSharedDb();
-  const nowIso = body.offline
-    ? new Date(Date.now() - 60_000).toISOString()
-    : new Date().toISOString();
-  let updated = false;
-
-  db.accounts = db.accounts.map((acc) => {
-    const roleMatch = !body.role || acc.role === body.role;
-    if (phonesMatch(acc.phone, phone) && roleMatch) {
-      updated = true;
-      return { ...acc, lastSeenAt: nowIso };
+    const phone = normalizePhone(body.phone ?? "");
+    if (!phone) {
+      return NextResponse.json({ ok: false }, { status: 400 });
     }
-    return acc;
-  });
 
-  if (updated) {
-    writeSharedDb(db);
+    const nowIso = body.offline
+      ? new Date(Date.now() - 60_000).toISOString()
+      : new Date().toISOString();
+
+    await touchAccountPresence(phone, body.role, nowIso);
+
+    return NextResponse.json({ ok: true, lastSeenAt: nowIso });
+  } catch (err) {
+    return handleAuthError(err, "Errore aggiornamento presenza.");
   }
-
-  return NextResponse.json({ ok: true, lastSeenAt: nowIso });
 }

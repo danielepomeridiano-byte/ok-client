@@ -18,6 +18,8 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { GlassInput } from "@/components/ui/GlassInput";
 import { GlassModal } from "@/components/ui/GlassModal";
+import { normalizeItalianPhone } from "@/lib/whatsappPhone";
+import { setCachedClients } from "@/lib/sectionCache";
 
 interface SharedAccountMatch {
   id: string;
@@ -60,6 +62,7 @@ export interface ClientWithCounts {
   counts: {
     pending: number;
     approved: number;
+    rejected?: number;
     changes_requested: number;
   };
 }
@@ -172,7 +175,18 @@ export function DashboardClient({
       showToast(error.message);
       return;
     }
-    setClients((prev) => prev.filter((c) => c.id !== clientId));
+    setClients((prev) => {
+      const next = prev.filter((c) => c.id !== clientId);
+      setCachedClients(
+        next.map((c) => ({
+          id: c.id,
+          name: c.name,
+          contact_email: c.contact_email || undefined,
+          phone: c.phone || undefined,
+        }))
+      );
+      return next;
+    });
     showToast("Cliente eliminato");
   }
 
@@ -188,13 +202,14 @@ export function DashboardClient({
     setSubmitting(true);
     const supabase = createClient();
 
+    const normalizedPhone = normalizeItalianPhone(phone.trim());
     const { data, error } = await supabase
       .from("clients")
       .insert({
         user_id: userId,
         name: name.trim(),
         contact_email: contactEmail.trim(),
-        phone: phone.trim(),
+        phone: normalizedPhone || phone.trim(),
         language_code: languageCode,
         reminder_days: 3,
       })
@@ -232,7 +247,7 @@ export function DashboardClient({
 
   return (
     <div className="flex flex-col w-full">
-      <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-8">
+      <div className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 md:space-y-8">
         {trialBanner ? (
           <GlassCard
             intensity="soft"
@@ -251,7 +266,7 @@ export function DashboardClient({
           </GlassCard>
         ) : null}
 
-        <div className="flex justify-start -mt-2 sm:-mt-3 lg:-mt-4">
+        <div className="flex justify-start mt-0 md:-mt-3 lg:-mt-4">
           <button
             type="button"
             onClick={() => setModalOpen(true)}
@@ -264,7 +279,7 @@ export function DashboardClient({
         </div>
 
         {clients.length === 0 ? (
-          <GlassCard intensity="medium" className="p-10 text-center space-y-4">
+          <GlassCard intensity="medium" className="p-6 md:p-10 text-center space-y-4">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/18 border border-white/45 text-white shadow-sm">
               <Users className="h-6 w-6" />
             </div>
@@ -275,8 +290,8 @@ export function DashboardClient({
             </div>
           </GlassCard>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {clients.map((client) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+            {clients.map((client: any) => {
               const matchedAccount = client.phone
                 ? accounts.find((acc) =>
                     phonesMatchClient(acc.phone, client.phone ?? "")
@@ -287,7 +302,7 @@ export function DashboardClient({
                 <GlassCard
                   key={client.id}
                   intensity="medium"
-                  className="p-5 flex flex-col justify-between gap-5"
+                  className="p-4 md:p-5 flex flex-col justify-between gap-4 md:gap-5"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
@@ -510,7 +525,7 @@ export function DashboardClient({
       </GlassModal>
 
       {toast ? (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-2xl border border-white/55 bg-white/24 px-4 py-2.5 text-sm font-medium text-white shadow-xl backdrop-blur-xl">
+        <div className="fixed top-3 md:top-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] md:max-w-none flex items-center gap-2 rounded-2xl border border-white/55 bg-white/24 px-4 py-2.5 text-sm font-medium text-white shadow-xl backdrop-blur-xl">
           <Check className="h-4 w-4 text-emerald-300" />
           <span>{toast}</span>
         </div>

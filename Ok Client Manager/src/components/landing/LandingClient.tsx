@@ -82,12 +82,14 @@ export function LandingClient({ messagesByLocale }: LandingClientProps) {
     <NextIntlClientProvider locale={locale} messages={m}>
       <div className="min-h-screen flex flex-col">
         {/* Navbar */}
-        <header className="sticky top-0 z-30 px-4 pt-4 sm:px-6">
-          <nav className="mx-auto max-w-6xl rounded-2xl border border-white/70 bg-white/65 px-4 sm:px-5 py-3 backdrop-blur-xl shadow-[0_10px_30px_-10px_rgba(15,23,42,0.1)] flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 px-3 pt-3 md:px-6 md:pt-4">
+          <nav className="mx-auto max-w-6xl rounded-2xl border border-white/70 bg-white/65 px-3 py-2.5 md:px-5 md:py-3 backdrop-blur-xl shadow-[0_10px_30px_-10px_rgba(15,23,42,0.1)] flex items-center justify-between gap-2 md:gap-3">
             <Link href="/" className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white font-bold text-sm shadow-sm">
-                OK
-              </div>
+              <img
+                src="/ok-icon.png"
+                alt={m.brand.name}
+                className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-slate-900/10"
+              />
               <span className="text-lg font-semibold tracking-tight text-slate-900">
                 {m.brand.name}
               </span>
@@ -126,7 +128,7 @@ export function LandingClient({ messagesByLocale }: LandingClientProps) {
           </nav>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-12 sm:px-6 space-y-20">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-8 md:px-6 md:py-12 space-y-12 md:space-y-20">
           {/* Hero Section */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-7 space-y-6">
@@ -159,7 +161,7 @@ export function LandingClient({ messagesByLocale }: LandingClientProps) {
 
             {/* Mockup interattivo Liquid Glass */}
             <div className="lg:col-span-5">
-              <GlassCard intensity="strong" className="p-6 space-y-4">
+              <GlassCard intensity="strong" className="p-4 md:p-6 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">
                     {m.landing.hero.mockupClient}
@@ -183,7 +185,7 @@ export function LandingClient({ messagesByLocale }: LandingClientProps) {
                   </p>
                 ) : null}
 
-                <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
                   <GlassButton
                     variant="success"
                     size="md"

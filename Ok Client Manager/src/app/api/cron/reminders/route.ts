@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/resend";
+import { buildPostsReminderEmailTemplate } from "@/lib/emailService";
 
 export async function GET(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     if (!pendingPosts || pendingPosts.length === 0) continue;
 
     const reminderDaysMs = Math.max(1, client.reminder_days ?? 3) * oneDayMs;
-    const duePosts = pendingPosts.filter((post) => {
+    const duePosts = pendingPosts.filter((post: any) => {
       if (post.last_reminded_at) {
         const lastReminded = new Date(post.last_reminded_at).getTime();
         if (now - lastReminded < oneDayMs) return false;
@@ -62,44 +63,22 @@ export async function GET(request: Request) {
     const reviewUrl = `${appUrl}/review/${client.public_token}`;
     const count = pendingPosts.length;
 
-    const subject =
-      lang === "it"
-        ? `[OkClient] Hai ${count} post in attesa di approvazione`
-        : `[OkClient] You have ${count} posts awaiting approval`;
-
-    const html =
-      lang === "it"
-        ? `
-          <div style="font-family:sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
-            <h2>Ciao ${client.name},</h2>
-            <p>Ci sono <strong>${count}</strong> post in attesa della tua revisione su OkClient.</p>
-            <p style="margin-top:20px;">
-              <a href="${reviewUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:600;">
-                Revisiona i post ora
-              </a>
-            </p>
-          </div>
-        `
-        : `
-          <div style="font-family:sans-serif;max-width:560px;margin:0 auto;color:#0f172a;">
-            <h2>Hi ${client.name},</h2>
-            <p>You have <strong>${count}</strong> posts awaiting your review on OkClient.</p>
-            <p style="margin-top:20px;">
-              <a href="${reviewUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:600;">
-                Review posts now
-              </a>
-            </p>
-          </div>
-        `;
+    const template = buildPostsReminderEmailTemplate({
+      clientName: client.name,
+      pendingCount: count,
+      reviewUrl,
+      lang,
+    });
 
     const emailResult = await sendEmail({
       to: client.contact_email,
-      subject,
-      html,
+      subject: template.subject,
+      html: template.html,
+      text: template.text,
     });
 
     if (emailResult.sent || emailResult.skipped) {
-      const postIds = pendingPosts.map((p) => p.id);
+      const postIds = pendingPosts.map((p: any) => p.id);
       await admin
         .from("posts")
         .update({ last_reminded_at: new Date().toISOString() })

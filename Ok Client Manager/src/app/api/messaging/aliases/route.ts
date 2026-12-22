@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  deleteSharedAlias,
   normalizePhone,
-  phonesMatch,
-  readSharedDb,
-  writeSharedDb,
+  upsertSharedAlias,
 } from "@/lib/sharedStore";
 
 export async function POST(request: NextRequest) {
@@ -24,21 +23,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const db = readSharedDb();
-  const idx = db.aliases.findIndex(
-    (a) =>
-      phonesMatch(a.ownerPhone, ownerPhone) &&
-      phonesMatch(a.contactPhone, contactPhone)
-  );
-
-  if (idx >= 0) {
-    db.aliases[idx] = { ownerPhone, contactPhone, customName };
-  } else {
-    db.aliases.push({ ownerPhone, contactPhone, customName });
-  }
-
-  writeSharedDb(db);
-  return NextResponse.json({ alias: { ownerPhone, contactPhone, customName } });
+  const alias = await upsertSharedAlias(ownerPhone, contactPhone, customName);
+  return NextResponse.json({ alias });
 }
 
 export async function DELETE(req: NextRequest) {
@@ -51,17 +37,6 @@ export async function DELETE(req: NextRequest) {
       { status: 400 }
     );
   }
-  const db = readSharedDb();
-  const before = db.aliases.length;
-  db.aliases = db.aliases.filter(
-    (a) =>
-      !(
-        phonesMatch(a.ownerPhone, ownerPhone) &&
-        phonesMatch(a.contactPhone, contactPhone)
-      )
-  );
-  if (db.aliases.length !== before) {
-    writeSharedDb(db);
-  }
+  await deleteSharedAlias(ownerPhone, contactPhone);
   return NextResponse.json({ ok: true });
 }

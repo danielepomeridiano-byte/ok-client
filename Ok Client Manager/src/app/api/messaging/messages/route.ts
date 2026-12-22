@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  deleteSharedMessagesByIds,
   formatTimeLabel,
+  getMessagingSyncStamp,
+  getSharedMessageById,
+  getSharedMessagesByIds,
+  insertSharedMessageAndTouchPresence,
   normalizePhone,
   phonesMatch,
   readLiveActivities,
   readSharedDb,
-  setLiveActivity,
-  writeSharedDb,
+  readSharedMessages,
+  upsertSharedMessages,
   type SharedAttachment,
   type SharedMessage,
   type SharedPostPreview,
@@ -21,10 +26,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ messages: [], peers: [] });
   }
 
-  const db = readSharedDb();
-
   if (peerPhone.trim()) {
-    const threadMessages = db.messages.filter(
+    const allMessages = await readSharedMessages();
+    const threadMessages = allMessages.filter(
       (m) =>
         !(
           Array.isArray(m.deletedForPhones) &&
@@ -38,6 +42,28 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ messages: threadMessages });
   }
 
+  const ifNoneMatch = request.headers.get("if-none-match");
+  let computedEtag: string | null = null;
+  if (ifNoneMatch) {
+    const stamp = await getMessagingSyncStamp();
+    computedEtag = stamp.etag;
+    if (computedEtag && ifNoneMatch === computedEtag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: computedEtag,
+          "Cache-Control": "no-cache",
+        },
+      });
+    }
+  }
+
+  const [db, allActivities, stampAfter] = await Promise.all([
+    readSharedDb(),
+    readLiveActivities(),
+    computedEtag ? Promise.resolve({ etag: computedEtag, hasLiveActivity: false }) : getMessagingSyncStamp(),
+  ]);
+
   const related = db.messages.filter(
     (m) =>
       !(
@@ -47,20 +73,32 @@ export async function GET(request: NextRequest) {
       (phonesMatch(m.fromPhone, userPhone) || phonesMatch(m.toPhone, userPhone))
   );
 
-  return NextResponse.json({
-    messages: related,
-    aliases: db.aliases.filter((a) => phonesMatch(a.ownerPhone, userPhone)),
-    accounts: db.accounts,
-    readCursors: db.readCursors.filter((c) =>
-      phonesMatch(c.ownerPhone, userPhone)
-    ),
-    peerReadCursors: db.readCursors.filter((c) =>
-      phonesMatch(c.peerPhone, userPhone)
-    ),
-    activities: readLiveActivities().filter((a) =>
-      phonesMatch(a.toPhone, userPhone)
-    ),
-  });
+  const activities = allActivities.filter((a) =>
+    phonesMatch(a.toPhone, userPhone)
+  );
+
+  const headers: Record<string, string> = {
+    "Cache-Control": "no-cache",
+  };
+  if (activities.length === 0 && stampAfter.etag) {
+    headers.ETag = stampAfter.etag;
+  }
+
+  return NextResponse.json(
+    {
+      messages: related,
+      aliases: db.aliases.filter((a) => phonesMatch(a.ownerPhone, userPhone)),
+      accounts: db.accounts,
+      readCursors: db.readCursors.filter((c) =>
+        phonesMatch(c.ownerPhone, userPhone)
+      ),
+      peerReadCursors: db.readCursors.filter((c) =>
+        phonesMatch(c.peerPhone, userPhone)
+      ),
+      activities,
+    },
+    { headers }
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -126,7 +164,34 @@ export async function POST(request: NextRequest) {
         }
       : undefined;
 
-  const db = readSharedDb();
+  const normalizedPostPreview: SharedPostPreview | undefined =
+    body.postPreview && typeof body.postPreview.id === "string"
+      ? {
+          ...body.postPreview,
+          approval: body.postPreview.approval
+            ? {
+                enabled: Boolean(body.postPreview.approval.enabled),
+                managerPhone:
+                  normalizePhone(body.postPreview.approval.managerPhone || "") ||
+                  fromPhone,
+                clientPhone:
+                  normalizePhone(body.postPreview.approval.clientPhone || "") ||
+                  toPhone,
+                status:
+                  body.postPreview.approval.status === "approved" ||
+                  body.postPreview.approval.status === "rejected" ||
+                  body.postPreview.approval.status === "changes_requested"
+                    ? body.postPreview.approval.status
+                    : "pending",
+                comments: Array.isArray(body.postPreview.approval.comments)
+                  ? body.postPreview.approval.comments
+                  : [],
+                decidedAt: body.postPreview.approval.decidedAt,
+              }
+            : undefined,
+        }
+      : undefined;
+
   const createdAt = new Date().toISOString();
   const newMessage: SharedMessage = {
     id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -137,26 +202,13 @@ export async function POST(request: NextRequest) {
     text,
     attachments:
       normalizedAttachments.length > 0 ? normalizedAttachments : undefined,
-    postPreview:
-      body.postPreview && typeof body.postPreview.id === "string"
-        ? body.postPreview
-        : undefined,
+    postPreview: normalizedPostPreview,
     replyTo,
     createdAt,
     timeLabel: formatTimeLabel(createdAt),
   };
 
-  db.messages.push(newMessage);
-
-  // Also refresh sender presence
-  db.accounts = db.accounts.map((acc) =>
-    phonesMatch(acc.phone, fromPhone) && acc.role === newMessage.senderRole
-      ? { ...acc, lastSeenAt: createdAt }
-      : acc
-  );
-
-  writeSharedDb(db);
-  setLiveActivity(fromPhone, toPhone, null);
+  await insertSharedMessageAndTouchPresence(newMessage);
 
   return NextResponse.json({ message: newMessage });
 }
@@ -179,8 +231,6 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const db = readSharedDb();
-
   if (body.action === "edit") {
     const messageId = (body.messageId ?? "").trim();
     const nextText = (body.text ?? "").trim();
@@ -191,15 +241,14 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const idx = db.messages.findIndex((m) => m.id === messageId);
-    if (idx < 0) {
+    const target = await getSharedMessageById(messageId);
+    if (!target) {
       return NextResponse.json(
         { error: "Messaggio non trovato." },
         { status: 404 }
       );
     }
 
-    const target = db.messages[idx];
     if (!phonesMatch(target.fromPhone, userPhone)) {
       return NextResponse.json(
         { error: "Puoi modificare solo i tuoi messaggi." },
@@ -222,20 +271,17 @@ export async function PATCH(request: NextRequest) {
       text: nextText,
       editedAt: new Date().toISOString(),
     };
-    db.messages[idx] = updated;
-    writeSharedDb(db);
+    await upsertSharedMessages([updated]);
     return NextResponse.json({ message: updated });
   }
 
   if (body.action === "pin") {
-    const ids = new Set(
-      Array.isArray(body.messageIds)
-        ? body.messageIds
-        : body.messageId
-          ? [body.messageId]
-          : []
-    );
-    if (ids.size === 0) {
+    const ids = Array.isArray(body.messageIds)
+      ? body.messageIds
+      : body.messageId
+        ? [body.messageId]
+        : [];
+    if (ids.length === 0) {
       return NextResponse.json(
         { error: "Nessun messaggio selezionato." },
         { status: 400 }
@@ -244,27 +290,26 @@ export async function PATCH(request: NextRequest) {
 
     const pinned = Boolean(body.pinned);
     const nowIso = new Date().toISOString();
-    let changed = 0;
+    const targets = await getSharedMessagesByIds(ids);
+    const changed: SharedMessage[] = [];
 
-    db.messages = db.messages.map((m) => {
+    for (const m of targets) {
       if (
-        ids.has(m.id) &&
-        (phonesMatch(m.fromPhone, userPhone) || phonesMatch(m.toPhone, userPhone))
+        phonesMatch(m.fromPhone, userPhone) ||
+        phonesMatch(m.toPhone, userPhone)
       ) {
-        changed += 1;
-        return {
+        changed.push({
           ...m,
           pinned,
           pinnedAt: pinned ? nowIso : undefined,
-        };
+        });
       }
-      return m;
-    });
-
-    if (changed > 0) {
-      writeSharedDb(db);
     }
-    return NextResponse.json({ ok: true, updated: changed });
+
+    if (changed.length > 0) {
+      await upsertSharedMessages(changed);
+    }
+    return NextResponse.json({ ok: true, updated: changed.length });
   }
 
   return NextResponse.json({ error: "Azione non valida." }, { status: 400 });
@@ -300,46 +345,41 @@ export async function DELETE(request: NextRequest) {
   const userPhone = queryUserPhone || bodyUserPhone;
 
   if (bodyIds.length > 0 && userPhone.trim()) {
-    const idSet = new Set(bodyIds);
     const normalizedUser = normalizePhone(userPhone);
-    const db = readSharedDb();
+    const targets = await getSharedMessagesByIds(bodyIds);
 
     if (scope === "me") {
-      let updated = 0;
-      db.messages = db.messages.map((m) => {
+      const changed: SharedMessage[] = [];
+      for (const m of targets) {
         if (
-          idSet.has(m.id) &&
-          (phonesMatch(m.fromPhone, userPhone) ||
-            phonesMatch(m.toPhone, userPhone))
+          phonesMatch(m.fromPhone, userPhone) ||
+          phonesMatch(m.toPhone, userPhone)
         ) {
           const existing = Array.isArray(m.deletedForPhones)
             ? m.deletedForPhones
             : [];
           if (!existing.some((p) => phonesMatch(p, normalizedUser))) {
-            updated += 1;
-            return {
+            changed.push({
               ...m,
               deletedForPhones: [...existing, normalizedUser],
-            };
+            });
           }
         }
-        return m;
-      });
-      if (updated > 0) {
-        writeSharedDb(db);
       }
-      return NextResponse.json({ deleted: updated, scope: "me" });
+      if (changed.length > 0) {
+        await upsertSharedMessages(changed);
+      }
+      return NextResponse.json({ deleted: changed.length, scope: "me" });
     }
 
-    const beforeCount = db.messages.length;
-    db.messages = db.messages.filter(
-      (m) => !(idSet.has(m.id) && phonesMatch(m.fromPhone, userPhone))
-    );
-    if (db.messages.length !== beforeCount) {
-      writeSharedDb(db);
+    const deletableIds = targets
+      .filter((m) => phonesMatch(m.fromPhone, userPhone))
+      .map((m) => m.id);
+    if (deletableIds.length > 0) {
+      await deleteSharedMessagesByIds(deletableIds);
     }
     return NextResponse.json({
-      deleted: beforeCount - db.messages.length,
+      deleted: deletableIds.length,
       scope: "everyone",
     });
   }
@@ -351,33 +391,30 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  const db = readSharedDb();
+  const allMessages = await readSharedMessages();
   const normalizedUser = normalizePhone(userPhone);
-  let updated = 0;
+  const changed: SharedMessage[] = [];
 
-  db.messages = db.messages.map((m) => {
+  for (const m of allMessages) {
     const inThread =
       (phonesMatch(m.fromPhone, userPhone) &&
         phonesMatch(m.toPhone, peerPhone)) ||
       (phonesMatch(m.fromPhone, peerPhone) &&
         phonesMatch(m.toPhone, userPhone));
-    if (!inThread) return m;
+    if (!inThread) continue;
     const existing = Array.isArray(m.deletedForPhones)
       ? m.deletedForPhones
       : [];
-    if (existing.some((p) => phonesMatch(p, normalizedUser))) {
-      return m;
-    }
-    updated += 1;
-    return {
+    if (existing.some((p) => phonesMatch(p, normalizedUser))) continue;
+    changed.push({
       ...m,
       deletedForPhones: [...existing, normalizedUser],
-    };
-  });
-
-  if (updated > 0) {
-    writeSharedDb(db);
+    });
   }
 
-  return NextResponse.json({ deleted: updated, scope: "me" });
+  if (changed.length > 0) {
+    await upsertSharedMessages(changed);
+  }
+
+  return NextResponse.json({ deleted: changed.length, scope: "me" });
 }

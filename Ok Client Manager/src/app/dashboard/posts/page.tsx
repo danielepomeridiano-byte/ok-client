@@ -8,6 +8,7 @@ import {
   useState,
   type DragEvent,
 } from "react";
+import dynamic from "next/dynamic";
 import {
   CalendarClock,
   Check,
@@ -34,18 +35,52 @@ import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { GlassModal } from "@/components/ui/GlassModal";
+import { GlassSelect, type GlassSelectOption } from "@/components/ui/GlassSelect";
 import { PostPreviewCard } from "@/components/posts/PostPreviewCard";
 import { SharePostModal } from "@/components/posts/SharePostModal";
-import { MiniWebBrowser } from "@/components/posts/MiniWebBrowser";
 import {
+  fetchSocialPostsCached,
+  getCachedSocialPosts,
+  setCachedSocialPosts,
+} from "@/lib/sectionCache";
+
+const MiniWebBrowser = dynamic(
+  () =>
+    import("@/components/posts/MiniWebBrowser").then((m) => m.MiniWebBrowser),
+  { ssr: false }
+);
+import {
+  ASPECT_RATIO_META,
+  ASPECT_RATIO_ORDER,
   PLATFORM_META,
+  REVIEW_STATUS_META,
+  SELECTABLE_PLATFORMS,
   STATUS_META,
+  STATUS_ORDER,
   toPostPreviewClient,
   type PostAspectRatio,
+  type PostReviewStatus,
   type PostStatus,
+  type SelectableSocialPlatform,
   type SocialPlatform,
   type SocialPost,
 } from "@/lib/postTypes";
+
+function AspectRatioThumb({ ratio }: { ratio: PostAspectRatio }) {
+  const dims: Record<PostAspectRatio, string> = {
+    "4:5": "h-4 w-3",
+    "1:1": "h-3.5 w-3.5",
+    "9:16": "h-4.5 w-2.5",
+    "16:9": "h-2.5 w-4.5",
+  };
+  return (
+    <span className="flex h-5 w-5 items-center justify-center">
+      <span
+        className={`rounded-[3px] border border-white/75 bg-white/15 ${dims[ratio]}`}
+      />
+    </span>
+  );
+}
 
 interface DraftState {
   id: string | null;
@@ -65,6 +100,11 @@ interface DraftState {
   location: string;
   scheduledAt: string;
   notes: string;
+  clientId?: string;
+  clientName?: string;
+  clientPhone?: string;
+  reviewStatus?: PostReviewStatus;
+  reviewFeedback?: string;
   status: PostStatus;
   sharedWith: SocialPost["sharedWith"];
 }
@@ -113,14 +153,21 @@ function postToDraft(post: SocialPost): DraftState {
     location: post.location ?? "",
     scheduledAt: post.scheduledAt ?? "",
     notes: post.notes ?? "",
+    clientId: post.clientId,
+    clientName: post.clientName,
+    clientPhone: post.clientPhone,
+    reviewStatus: post.reviewStatus,
+    reviewFeedback: post.reviewFeedback,
     status: post.status,
     sharedWith: post.sharedWith ?? [],
   };
 }
 
 export default function PostsPage() {
-  const [posts, setPosts] = useState<SocialPost[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState<SocialPost[]>(
+    () => getCachedSocialPosts() ?? []
+  );
+  const [loading, setLoading] = useState(() => getCachedSocialPosts() === null);
   const [view, setView] = useState<"library" | "editor">("library");
   const [mobilePanel, setMobilePanel] = useState<"editor" | "web">("editor");
 
@@ -157,11 +204,9 @@ export default function PostsPage() {
 
   const loadPosts = useCallback(async () => {
     try {
-      const res = await fetch("/api/posts");
-      if (!res.ok) return;
-      const data = (await res.json()) as { posts?: SocialPost[] };
-      if (Array.isArray(data.posts)) {
-        setPosts(data.posts);
+      const list = await fetchSocialPostsCached(true);
+      if (Array.isArray(list)) {
+        setPosts(list);
       }
     } finally {
       setLoading(false);
@@ -340,10 +385,13 @@ export default function PostsPage() {
       setDirty(false);
       setPosts((prev) => {
         const exists = prev.some((p) => p.id === saved.id);
-        const next = exists
-          ? prev.map((p) => (p.id === saved.id ? saved : p))
-          : [saved, ...prev];
-        return next.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        const next = (
+          exists
+            ? prev.map((p) => (p.id === saved.id ? saved : p))
+            : [saved, ...prev]
+        ).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        setCachedSocialPosts(next);
+        return next;
       });
       if (!silent) showToast(isUpdate ? "Post aggiornato" : "Post salvato");
       return saved;
@@ -392,6 +440,13 @@ export default function PostsPage() {
       showToast("Compila il post prima di condividerlo.", "error");
       return;
     }
+    if (draft.id && !dirty) {
+      const existing = posts.find((p) => p.id === draft.id);
+      if (existing) {
+        setSharePost(existing);
+        return;
+      }
+    }
     const saved = await saveDraft(true);
     if (saved) setSharePost(saved);
   }
@@ -405,7 +460,11 @@ export default function PostsPage() {
         { method: "DELETE" }
       );
       if (!res.ok) throw new Error("Eliminazione fallita");
-      setPosts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      setPosts((prev) => {
+        const next = prev.filter((p) => p.id !== deleteTarget.id);
+        setCachedSocialPosts(next);
+        return next;
+      });
       if (draft.id === deleteTarget.id) {
         setDraft(EMPTY_DRAFT);
         setDirty(false);
@@ -436,8 +495,106 @@ export default function PostsPage() {
     });
   }, [posts, search, statusFilter, platformFilter]);
 
-  const maxChars = PLATFORM_META[draft.platform].maxChars;
+  const maxChars = (PLATFORM_META[draft.platform] ?? PLATFORM_META.instagram).maxChars;
   const captionCount = draft.caption.length;
+
+  const hasHistoricalXPosts = useMemo(
+    () => posts.some((p) => p.platform === "x"),
+    [posts]
+  );
+
+  const platformFilterOptions = useMemo<
+    GlassSelectOption<"tutti" | SocialPlatform>[]
+  >(() => {
+    const base: GlassSelectOption<"tutti" | SocialPlatform>[] = [
+      {
+        value: "tutti",
+        label: "Tutte le piattaforme",
+        dotClassName: "bg-white/70",
+      },
+      ...SELECTABLE_PLATFORMS.map((key) => {
+        const meta = PLATFORM_META[key];
+        return {
+          value: key as "tutti" | SocialPlatform,
+          label: meta.label,
+          badge: meta.shortLabel,
+          badgeClassName: meta.badgeClass,
+          dotClassName: meta.dotClass,
+        };
+      }),
+    ];
+    if (hasHistoricalXPosts) {
+      base.push({
+        value: "x",
+        label: "X (archivio)",
+        badge: "X",
+        badgeClassName: PLATFORM_META.x.badgeClass,
+        dotClassName: PLATFORM_META.x.dotClass,
+      });
+    }
+    return base;
+  }, [hasHistoricalXPosts]);
+
+  const statusFilterOptions = useMemo<
+    GlassSelectOption<"tutti" | PostStatus>[]
+  >(
+    () => [
+      {
+        value: "tutti",
+        label: "Tutti gli stati",
+        dotClassName: "bg-white/70",
+      },
+      ...STATUS_ORDER.map((st) => ({
+        value: st as "tutti" | PostStatus,
+        label: STATUS_META[st].label,
+        description: STATUS_META[st].description,
+        dotClassName: STATUS_META[st].dotClass,
+      })),
+    ],
+    []
+  );
+
+  const editorPlatformOptions = useMemo<
+    GlassSelectOption<SelectableSocialPlatform>[]
+  >(
+    () =>
+      SELECTABLE_PLATFORMS.map((key) => {
+        const meta = PLATFORM_META[key];
+        return {
+          value: key,
+          label: meta.label,
+          description: meta.description,
+          badge: meta.shortLabel,
+          badgeClassName: meta.badgeClass,
+          dotClassName: meta.dotClass,
+        };
+      }),
+    []
+  );
+
+  const editorAspectRatioOptions = useMemo<
+    GlassSelectOption<PostAspectRatio>[]
+  >(
+    () =>
+      ASPECT_RATIO_ORDER.map((ratio) => ({
+        value: ratio,
+        label: ASPECT_RATIO_META[ratio].label,
+        description: ASPECT_RATIO_META[ratio].description,
+        icon: <AspectRatioThumb ratio={ratio} />,
+      })),
+    []
+  );
+
+  const editorStatusOptions = useMemo<GlassSelectOption<PostStatus>[]>(
+    () =>
+      STATUS_ORDER.map((st) => ({
+        value: st,
+        label: STATUS_META[st].editorLabel,
+        description: STATUS_META[st].description,
+        dotClassName: STATUS_META[st].dotClass,
+      })),
+    []
+  );
 
   return (
     <DashboardShell>
@@ -454,7 +611,7 @@ export default function PostsPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:justify-between">
             <div className="flex items-center rounded-full border border-white/45 bg-white/12 p-1 backdrop-blur-xl">
               <button
                 type="button"
@@ -496,9 +653,9 @@ export default function PostsPage() {
         {view === "library" && (
           <div className="space-y-4">
             {/* Filters */}
-            <GlassCard className="p-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex-1 min-w-[200px]">
+            <GlassCard className="p-3.5 md:p-4">
+              <div className="flex flex-wrap items-center gap-2.5 md:gap-3">
+                <div className="relative flex-1 min-w-0 max-md:w-full max-md:basis-full md:min-w-[200px]">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/65" />
                   <input
                     type="text"
@@ -509,45 +666,23 @@ export default function PostsPage() {
                   />
                 </div>
 
-                <select
+                <GlassSelect
                   value={platformFilter}
-                  onChange={(e) =>
-                    setPlatformFilter(
-                      e.target.value as "tutti" | SocialPlatform
-                    )
-                  }
-                  className="rounded-2xl border border-white/45 bg-slate-900/35 px-3 py-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-                >
-                  <option value="tutti" className="bg-slate-800">
-                    Tutte le piattaforme
-                  </option>
-                  {Object.entries(PLATFORM_META).map(([key, meta]) => (
-                    <option key={key} value={key} className="bg-slate-800">
-                      {meta.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setPlatformFilter}
+                  options={platformFilterOptions}
+                  ariaLabel="Filtra per piattaforma"
+                  sheetTitle="Filtra per piattaforma"
+                  className="max-md:flex-1 max-md:min-w-0 md:w-52"
+                />
 
-                <select
+                <GlassSelect
                   value={statusFilter}
-                  onChange={(e) =>
-                    setStatusFilter(e.target.value as "tutti" | PostStatus)
-                  }
-                  className="rounded-2xl border border-white/45 bg-slate-900/35 px-3 py-2 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-                >
-                  <option value="tutti" className="bg-slate-800">
-                    Tutti gli stati
-                  </option>
-                  <option value="bozza" className="bg-slate-800">
-                    Bozza
-                  </option>
-                  <option value="pronto" className="bg-slate-800">
-                    Pronto
-                  </option>
-                  <option value="inviato" className="bg-slate-800">
-                    Inviato
-                  </option>
-                </select>
+                  onChange={setStatusFilter}
+                  options={statusFilterOptions}
+                  ariaLabel="Filtra per stato post"
+                  sheetTitle="Filtra per stato"
+                  className="max-md:flex-1 max-md:min-w-0 md:w-44"
+                />
               </div>
             </GlassCard>
 
@@ -584,7 +719,7 @@ export default function PostsPage() {
                 <button
                   type="button"
                   onClick={handleStartNewPost}
-                  className="group flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-white/50 bg-white/10 p-6 text-white backdrop-blur-xl hover:bg-white/18 transition-all cursor-pointer"
+                  className="group flex min-h-[140px] py-5 md:min-h-[280px] md:p-6 flex-col items-center justify-center gap-2.5 md:gap-3 rounded-3xl border border-dashed border-white/50 bg-white/10 p-4 text-white backdrop-blur-xl hover:bg-white/18 transition-all cursor-pointer"
                 >
                   <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/60 bg-white/16 transition-transform group-hover:scale-110">
                     <Plus className="h-7 w-7" />
@@ -622,7 +757,7 @@ export default function PostsPage() {
                             <span className="text-[11px]">Nessuna immagine</span>
                           </div>
                         )}
-                        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                        <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md ${plat.badgeClass}`}
                           >
@@ -633,6 +768,13 @@ export default function PostsPage() {
                           >
                             {st.label}
                           </span>
+                          {post.reviewStatus && REVIEW_STATUS_META[post.reviewStatus] && (
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md ${REVIEW_STATUS_META[post.reviewStatus].badgeClass}`}
+                            >
+                              {REVIEW_STATUS_META[post.reviewStatus].label}
+                            </span>
+                          )}
                         </div>
                       </button>
 
@@ -665,6 +807,13 @@ export default function PostsPage() {
                             </div>
                           )}
                         </div>
+
+                        {post.reviewFeedback && (
+                          <p className="rounded-xl border border-amber-200/40 bg-amber-400/14 px-2.5 py-1.5 text-[11px] text-amber-50 line-clamp-2">
+                            <span className="font-semibold">Feedback: </span>
+                            {post.reviewFeedback}
+                          </p>
+                        )}
 
                         {post.sharedWith.length > 0 && (
                           <p className="text-[10px] text-emerald-100/90 truncate">
@@ -760,16 +909,28 @@ export default function PostsPage() {
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(340px,0.8fr)] items-start">
               {/* LEFT: Post Preparation Form */}
               <GlassCard
-                className={`p-5 sm:p-6 space-y-5 ${
+                className={`p-4 md:p-6 space-y-4 md:space-y-5 ${
                   mobilePanel === "web" ? "hidden lg:block" : "block"
                 }`}
               >
                 {/* Action Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/25">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="truncate text-sm font-semibold text-white">
                       {draft.id ? "Modifica post" : "Nuovo post"}
                     </span>
+                    {draft.clientName && (
+                      <span className="rounded-full border border-white/45 bg-white/14 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        Cliente: {draft.clientName}
+                      </span>
+                    )}
+                    {draft.reviewStatus && REVIEW_STATUS_META[draft.reviewStatus] && (
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${REVIEW_STATUS_META[draft.reviewStatus].badgeClass}`}
+                      >
+                        {REVIEW_STATUS_META[draft.reviewStatus].label}
+                      </span>
+                    )}
                     {dirty && (
                       <span className="rounded-full border border-amber-200/50 bg-amber-400/20 px-2 py-0.5 text-[10px] font-medium text-amber-50">
                         Non salvato
@@ -823,74 +984,72 @@ export default function PostsPage() {
                 {/* Platform, Format, Status */}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-white/85">
+                    <label
+                      htmlFor="post-editor-platform"
+                      className="text-xs font-medium text-white/85"
+                    >
                       Piattaforma
                     </label>
-                    <select
+                    <GlassSelect
+                      id="post-editor-platform"
                       value={draft.platform}
-                      onChange={(e) =>
-                        updateDraft("platform", e.target.value as SocialPlatform)
+                      onChange={(nextPlatform) => {
+                        setDraft((prev) => ({
+                          ...prev,
+                          platform: nextPlatform,
+                          aspectRatio:
+                            nextPlatform === "tiktok" ? "9:16" : prev.aspectRatio,
+                        }));
+                        setDirty(true);
+                      }}
+                      options={editorPlatformOptions}
+                      ariaLabel="Piattaforma social"
+                      sheetTitle="Seleziona piattaforma"
+                      fallbackOption={
+                        draft.platform === "x"
+                          ? {
+                              label: "X (archiviato)",
+                              badge: "X",
+                              badgeClassName: PLATFORM_META.x.badgeClass,
+                              dotClassName: PLATFORM_META.x.dotClass,
+                            }
+                          : undefined
                       }
-                      className="w-full rounded-2xl border border-white/45 bg-slate-900/35 px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-                    >
-                      {Object.entries(PLATFORM_META).map(([key, meta]) => (
-                        <option key={key} value={key} className="bg-slate-800">
-                          {meta.label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-white/85">
+                    <label
+                      htmlFor="post-editor-format"
+                      className="text-xs font-medium text-white/85"
+                    >
                       Formato
                     </label>
-                    <select
+                    <GlassSelect
+                      id="post-editor-format"
                       value={draft.aspectRatio}
-                      onChange={(e) =>
-                        updateDraft(
-                          "aspectRatio",
-                          e.target.value as PostAspectRatio
-                        )
-                      }
-                      className="w-full rounded-2xl border border-white/45 bg-slate-900/35 px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-                    >
-                      <option value="4:5" className="bg-slate-800">
-                        4:5 — Feed verticale
-                      </option>
-                      <option value="1:1" className="bg-slate-800">
-                        1:1 — Quadrato
-                      </option>
-                      <option value="9:16" className="bg-slate-800">
-                        9:16 — Story / Reel
-                      </option>
-                      <option value="16:9" className="bg-slate-800">
-                        16:9 — Landscape
-                      </option>
-                    </select>
+                      onChange={(val) => updateDraft("aspectRatio", val)}
+                      options={editorAspectRatioOptions}
+                      ariaLabel="Formato post"
+                      sheetTitle="Seleziona formato"
+                    />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-white/85">
+                    <label
+                      htmlFor="post-editor-status"
+                      className="text-xs font-medium text-white/85"
+                    >
                       Stato
                     </label>
-                    <select
+                    <GlassSelect
+                      id="post-editor-status"
                       value={draft.status}
-                      onChange={(e) =>
-                        updateDraft("status", e.target.value as PostStatus)
-                      }
-                      className="w-full rounded-2xl border border-white/45 bg-slate-900/35 px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-white/55"
-                    >
-                      <option value="bozza" className="bg-slate-800">
-                        Bozza
-                      </option>
-                      <option value="pronto" className="bg-slate-800">
-                        Pronto per invio
-                      </option>
-                      <option value="inviato" className="bg-slate-800">
-                        Inviato
-                      </option>
-                    </select>
+                      onChange={(val) => updateDraft("status", val)}
+                      options={editorStatusOptions}
+                      ariaLabel="Stato del post"
+                      sheetTitle="Seleziona stato post"
+                    />
                   </div>
                 </div>
 
@@ -1068,7 +1227,7 @@ export default function PostsPage() {
                         }
                       }}
                       placeholder="Es. marketing, socialmedia #branding (premi Invio)"
-                      className="flex-1 rounded-2xl border border-white/45 bg-white/12 px-3.5 py-2 text-xs text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-white/55"
+                      className="flex-1 min-w-0 rounded-2xl border border-white/45 bg-white/12 px-3.5 py-2 text-xs text-white placeholder:text-white/60 focus:outline-none focus:ring-2 focus:ring-white/55"
                     />
                     <GlassButton
                       size="sm"
@@ -1143,7 +1302,7 @@ export default function PostsPage() {
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                       <div className="space-y-1">
                         <label className="inline-flex items-center gap-1 text-[11px] font-medium text-white/80">
                           <MapPin className="h-3 w-3" />
@@ -1268,13 +1427,15 @@ export default function PostsPage() {
         post={sharePost}
         onClose={() => setSharePost(null)}
         onShared={(updated) => {
-          setPosts((prev) =>
-            prev.map((p) => (p.id === updated.id ? updated : p))
-          );
+          setPosts((prev) => {
+            const next = prev.map((p) => (p.id === updated.id ? updated : p));
+            setCachedSocialPosts(next);
+            return next;
+          });
           if (draft.id === updated.id) {
             setDraft(postToDraft(updated));
           }
-          showToast("Post condiviso in chat!");
+          showToast("Post condiviso!");
         }}
       />
 
@@ -1321,7 +1482,7 @@ export default function PostsPage() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 animate-slide-in-right">
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 z-[80] -translate-x-1/2 max-w-[calc(100vw-1.5rem)] md:max-w-none animate-slide-in-right">
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold text-white backdrop-blur-xl shadow-lg ${
               toast.tone === "error"

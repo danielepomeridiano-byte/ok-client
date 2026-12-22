@@ -16,6 +16,7 @@
   "status": {
     "pending": "In attesa",
     "approved": "Approvato",
+    "rejected": "Rifiutato",
     "changes_requested": "Modifiche richieste"
   },
   "channels": {
@@ -40,7 +41,7 @@
     "emailLabel": "Email",
     "emailPlaceholder": "nome@agenzia.it",
     "passwordLabel": "Password",
-    "passwordPlaceholder": "Almeno 6 caratteri",
+    "passwordPlaceholder": "Almeno 8 caratteri",
     "loginButton": "Accedi",
     "signupButton": "Crea account",
     "loading": "Attendere...",
@@ -49,9 +50,9 @@
     "hasAccount": "Hai già un account?",
     "goToLogin": "Accedi",
     "errors": {
-      "invalidCredentials": "Email o password non validi.",
+      "invalidCredentials": "Email/username o password non validi.",
       "generic": "Si è verificato un errore. Riprova.",
-      "passwordTooShort": "La password deve contenere almeno 6 caratteri.",
+      "passwordTooShort": "La password deve contenere almeno 8 caratteri.",
       "missingFields": "Compila tutti i campi obbligatori."
     }
   },
@@ -195,6 +196,7 @@
       "all": "Tutti",
       "pending": "In attesa",
       "approved": "Approvati",
+      "rejected": "Rifiutati",
       "changes_requested": "Modifiche richieste"
     },
     "scheduledFor": "Previsto per",
@@ -204,12 +206,15 @@
     "feedbackSentTitle": "Richiesta di modifica inviata",
     "editFeedback": "Modifica richiesta",
     "approveButton": "Approva",
-    "requestChangesButton": "Chiedi modifiche",
+    "rejectButton": "Rifiuta",
+    "requestChangesButton": "Chiedi modifica",
     "feedbackPlaceholder": "Scrivi cosa vorresti modificare (testo, immagine, data...)",
     "sendRequestButton": "Invia richiesta",
     "cancelButton": "Annulla",
-    "approvedToast": "Post approvato!",
-    "changesToast": "Richiesta di modifica inviata!",
+    "approvedToast": "Post approvato! Notifica inviata al tuo Manager.",
+    "rejectedToast": "Post rifiutato. Notifica inviata al tuo Manager.",
+    "changesToast": "Richiesta di modifica inviata al tuo Manager!",
+    "alreadySentToast": "Stato già registrato.",
     "errorToast": "Impossibile salvare la risposta. Riprova.",
     "feedbackRequired": "Inserisci una breve nota per spiegare le modifiche.",
     "closeImage": "Chiudi anteprima"

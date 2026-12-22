@@ -14,11 +14,13 @@
 
 html {
   background-color: #7d93a3;
+  overflow-x: clip;
 }
 
 body {
   position: relative;
   min-height: 100vh;
+  overflow-x: clip;
   color: var(--foreground);
   background: transparent;
   font-family: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
@@ -41,6 +43,8 @@ body::before {
   background-position: center;
   background-repeat: no-repeat;
   pointer-events: none;
+  transform: translateZ(0);
+  will-change: transform;
 }
 
 .liquid-glass-surface {
@@ -75,6 +79,56 @@ body::before {
 
 .liquid-glass-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.65);
+}
+
+/* Dashboard panels: smooth horizontal scroll with discreet desktop scrollbar and hidden mobile scrollbar */
+.dashboard-h-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+  touch-action: pan-x pan-y;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .dashboard-h-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.45) rgba(255, 255, 255, 0.1);
+  }
+}
+
+.dashboard-h-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 0;
+}
+
+.dashboard-h-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+}
+
+.dashboard-h-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.44);
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.dashboard-h-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.68);
+}
+
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .dashboard-h-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .dashboard-h-scroll::-webkit-scrollbar {
+    display: none;
+    height: 0;
+    width: 0;
+  }
 }
 
 @keyframes slideInRight {
@@ -120,4 +174,30 @@ body::before {
 
 .chat-mic-blink {
   animation: chatMicBlink 1.05s ease-in-out infinite;
+}
+
+@media (max-width: 767px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+
+  html.mobile-chat-open,
+  body.mobile-chat-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+    height: 100%;
+    min-height: 0;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

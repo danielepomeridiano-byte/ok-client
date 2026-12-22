@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionCookieName, userFromSession } from "@/lib/onlineBackend";
 import {
+  deletePostById,
+  getPostById,
   normalizeTags,
-  readPosts,
+  putPost,
   sanitizeAspectRatio,
   sanitizePlatform,
   sanitizeStatus,
-  writePosts,
   type PostShareRecord,
   type SocialPost,
 } from "@/lib/postsStore";
@@ -15,7 +17,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const post = readPosts().find((p) => p.id === id);
+  const post = await getPostById(id);
   if (!post) {
     return NextResponse.json({ error: "Post non trovato." }, { status: 404 });
   }
@@ -28,17 +30,20 @@ export async function PATCH(
 ) {
   try {
     const { id } = await context.params;
-    const body = (await request.json()) as Partial<SocialPost> & {
+    const body = (await request.json()) as Partial<
+      Omit<SocialPost, "reviewStatus"> & {
+        reviewStatus?: SocialPost["reviewStatus"] | null;
+      }
+    > & {
       addShare?: PostShareRecord;
     };
 
-    const posts = readPosts();
-    const idx = posts.findIndex((p) => p.id === id);
-    if (idx < 0) {
+    const current = await getPostById(id);
+    if (!current) {
       return NextResponse.json({ error: "Post non trovato." }, { status: 404 });
     }
-
-    const current = posts[idx];
+    const token = request.cookies.get(getSessionCookieName("manager"))?.value;
+    const sessionUser = token ? await userFromSession(token).catch(() => null) : null;
     const nextSharedWith = Array.isArray(body.sharedWith)
       ? body.sharedWith
       : [...current.sharedWith];
@@ -47,6 +52,10 @@ export async function PATCH(
         clientName: body.addShare.clientName || body.addShare.clientPhone,
         clientPhone: body.addShare.clientPhone,
         sharedAt: body.addShare.sharedAt || new Date().toISOString(),
+        channel: body.addShare.channel,
+        clientId: body.addShare.clientId,
+        reviewUrl: body.addShare.reviewUrl,
+        approvalEnabled: body.addShare.approvalEnabled,
       });
     }
 
@@ -65,7 +74,9 @@ export async function PATCH(
       tags: body.tags !== undefined ? normalizeTags(body.tags) : current.tags,
       platform:
         body.platform !== undefined
-          ? sanitizePlatform(body.platform)
+          ? sanitizePlatform(body.platform, {
+              allowLegacyX: current.platform === "x",
+            })
           : current.platform,
       aspectRatio:
         body.aspectRatio !== undefined
@@ -88,8 +99,24 @@ export async function PATCH(
       location: optStr(body.location, current.location),
       scheduledAt: optStr(body.scheduledAt, current.scheduledAt),
       notes: optStr(body.notes, current.notes),
+      ownerUserId: current.ownerUserId ?? sessionUser?.id,
       clientName: optStr(body.clientName, current.clientName),
       clientPhone: optStr(body.clientPhone, current.clientPhone),
+      approvalEnabled:
+        typeof body.approvalEnabled === "boolean"
+          ? body.approvalEnabled
+          : current.approvalEnabled,
+      reviewStatus:
+        body.reviewStatus === null
+          ? undefined
+          : body.reviewStatus === "pending" ||
+              body.reviewStatus === "approved" ||
+              body.reviewStatus === "rejected" ||
+              body.reviewStatus === "changes_requested"
+            ? body.reviewStatus
+            : current.reviewStatus,
+      reviewFeedback: optStr(body.reviewFeedback, current.reviewFeedback),
+      reviewedAt: optStr(body.reviewedAt, current.reviewedAt),
       status:
         body.status !== undefined
           ? sanitizeStatus(body.status)
@@ -100,8 +127,7 @@ export async function PATCH(
       updatedAt: new Date().toISOString(),
     };
 
-    posts[idx] = updated;
-    writePosts(posts);
+    await putPost(updated);
     return NextResponse.json({ post: updated });
   } catch {
     return NextResponse.json(
@@ -116,11 +142,10 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const posts = readPosts();
-  const next = posts.filter((p) => p.id !== id);
-  if (next.length === posts.length) {
+  const existing = await getPostById(id);
+  if (!existing) {
     return NextResponse.json({ error: "Post non trovato." }, { status: 404 });
   }
-  writePosts(next);
+  await deletePostById(id);
   return NextResponse.json({ ok: true, id });
 }
